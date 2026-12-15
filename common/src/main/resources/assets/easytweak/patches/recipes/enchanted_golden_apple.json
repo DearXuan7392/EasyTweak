@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "pattern": [
+    "III",
+    "IAI",
+    "III"
+  ],
+  "key": {
+    "I": "minecraft:gold_block",
+    "A": "minecraft:apple"
+  },
+  "result": {
+    "id": "minecraft:enchanted_golden_apple"
+  }
+}

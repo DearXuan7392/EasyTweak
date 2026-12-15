@@ -1,0 +1,60 @@
+plugins {
+    id 'easytweak-loader'
+    id 'net.fabricmc.fabric-loom'
+}
+
+dependencies {
+    minecraft "com.mojang:minecraft:${minecraft_version}"
+    implementation "net.fabricmc:fabric-loader:${fabric_loader_version}"
+    implementation "net.fabricmc.fabric-api:fabric-api:${fabric_version}"
+
+    implementation "maven.modrinth:modmenu:${modmenu_version}"
+    include "org.yaml:snakeyaml:${project.snakeyaml_version}"
+
+    // 仅 dev 运行时生效, 不进发布 jar 与 POM
+    localRuntime("com.coolerpromc.mctest:mctest-fabric-26.1.2:${mctest_version}") { transitive = false }
+}
+
+loom {
+    def aw = project(':common').file("src/main/resources/${mod_id}.accesswidener")
+    if (aw.exists()) {
+        accessWidenerPath.set(aw)
+    }
+    runs {
+        client {
+            client()
+            setConfigName('Fabric Client')
+            ideConfigGenerated(true)
+            runDir('runs/client')
+            // MC 26.x 原生库需要更大的栈保护页, 缺失时 jvm.dll 偶发 0xC0000005 (参考 PrismLauncher #6072)
+            vmArg "-XX:StackShadowPages=32"
+        }
+        server {
+            server()
+            setConfigName('Fabric Server')
+            ideConfigGenerated(true)
+            runDir('runs/server')
+            // MC 26.x 原生库需要更大的栈保护页, 缺失时 jvm.dll 偶发 0xC0000005 (参考 PrismLauncher #6072)
+            vmArg "-XX:StackShadowPages=32"
+        }
+    }
+}
+
+// 实现 mcgradleconventions 加载器属性
+def loaderAttribute = Attribute.of('io.github.mcgradleconventions.loader', String)
+['apiElements', 'runtimeElements', 'sourcesElements', 'javadocElements', 'includeInternal', 'modCompileClasspath'].each { variant ->
+    configurations.named("$variant") {
+        attributes {
+            attribute(loaderAttribute, 'fabric')
+        }
+    }
+}
+sourceSets.configureEach {
+    [it.compileClasspathConfigurationName, it.runtimeClasspathConfigurationName].each { variant ->
+        configurations.named("$variant") {
+            attributes {
+                attribute(loaderAttribute, 'fabric')
+            }
+        }
+    }
+}

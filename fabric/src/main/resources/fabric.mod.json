@@ -1,0 +1,42 @@
+{
+    "schemaVersion": 1,
+    "id": "${mod_id}",
+    "version": "${version}+mc${minecraft_version}-fabric",
+    "name": "${mod_name}",
+    "description": "${description}",
+    "authors": [
+        "${mod_author}"
+    ],
+    "contact": {
+        "homepage": "https://github.com/DearXuan7392/EasyTweak",
+        "issues": "https://github.com/DearXuan7392/EasyTweak/issues",
+        "sources": "https://github.com/DearXuan7392/EasyTweak"
+    },
+    "license": "${license}",
+    "icon": "${mod_id}.png",
+    "environment": "*",
+    "entrypoints": {
+        "main": [
+            "com.dearxuan.easytweak.FabricEntryPoint"
+        ],
+        "client": [
+            "com.dearxuan.easytweak.client.FabricClientEntryPoint"
+        ],
+        "server": [
+            "com.dearxuan.easytweak.server.FabricServerEntryPoint"
+        ],
+        "modmenu": [
+            "com.dearxuan.easytweak.client.ModMenuIntegration"
+        ]
+    },
+    "mixins": [
+        "${mod_id}.mixins.json",
+        "${mod_id}.fabric.mixins.json"
+    ],
+    "depends": {
+        "fabricloader": ">=${fabric_loader_version}",
+        "fabric-api": "*",
+        "minecraft": "~${minecraft_version}",
+        "java": ">=${java_version}"
+    }
+}

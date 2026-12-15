@@ -1,5 +1,32 @@
-# 项目排除路径
-/.gradle/
-/build/
-/run/
-/.idea/
+# eclipse
+bin
+*.launch
+.settings
+.metadata
+.classpath
+.project
+
+# idea
+out
+*.ipr
+*.iws
+*.iml
+.idea/*
+!.idea/scopes
+
+# gradle
+build
+.gradle
+
+# 其他
+eclipse
+run
+runs
+.codegraph
+.vscode
+.temp
+target
+
+# python
+__pycache__
+*.pyc

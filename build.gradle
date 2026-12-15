@@ -1,115 +1,107 @@
 plugins {
-    id 'fabric-loom' version '1.9.2'
-    id 'maven-publish'
+    // 查看 https://fabricmc.net/develop/ 获取新版本
+    id 'net.fabricmc.fabric-loom' version '1.15.5' apply false
+    // 查看 https://projects.neoforged.net/neoforged/moddevgradle 获取新版本
+    id 'net.neoforged.moddev' version '2.0.148' apply false
+
+    id 'com.gradleup.shadow' version '8.3.6' apply false
 }
 
-version = project.mod_version
-group = project.maven_group
-
-repositories {
-    // Add repositories to retrieve artifacts from in here.
-    // You should only use this when depending on other mods because
-    // Loom adds the essential maven repositories to download Minecraft and libraries from automatically.
-    // See https://docs.gradle.org/current/userguide/declaring_repositories.html
-    // for more information about repositories.
-}
-
-dependencies {
-    // To change the versions see the gradle.properties file
-    minecraft "com.mojang:minecraft:${project.minecraft_version}"
-    mappings "net.fabricmc:yarn:${project.yarn_mappings}:v2"
-    modImplementation "net.fabricmc:fabric-loader:${project.loader_version}"
-
-        // Fabric API. This is technically optional, but you probably want it anyway.
-    modImplementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_version}"
-
-    // 系统信息
-    implementation("com.github.oshi:oshi-core:6.4.4")
-    }
-
-processResources {
-    inputs.property "version", project.version
-    inputs.property "minecraft_version", project.minecraft_version
-    inputs.property "loader_version", project.loader_version
-    filteringCharset "UTF-8"
-
-    filesMatching("fabric.mod.json") {
-        expand "version": project.version,
-                "minecraft_version": project.minecraft_version,
-                "loader_version": project.loader_version
-    }
-}
-
-def targetJavaVersion = 17
-tasks.withType(JavaCompile).configureEach {
-    // ensure that the encoding is set to UTF-8, no matter what the system default is
-    // this fixes some edge cases with special characters not displaying correctly
-    // see http://yodaconditions.net/blog/fix-for-java-file-encoding-problems-with-gradle.html
-    // If Javadoc is generated, this must be specified in that task too.
-    it.options.encoding = "UTF-8"
-    if (targetJavaVersion >= 10 || JavaVersion.current().isJava10Compatible()) {
-        it.options.release = targetJavaVersion
-    }
-}
-
-java {
-    def javaVersion = JavaVersion.toVersion(targetJavaVersion)
-    if (JavaVersion.current() < javaVersion) {
-        toolchain.languageVersion = JavaLanguageVersion.of(targetJavaVersion)
-    }
-    archivesBaseName = project.archives_base_name + "-fabric-mc" + minecraft_version
-    // Loom will automatically attach sourcesJar to a RemapSourcesJar task and to the "build" task
-    // if it is present.
-    // If you remove this line, sources will not be generated.
-    withSourcesJar()
-}
-
-jar {
-    from("LICENSE") {
-        rename { "${it}_${project.archivesBaseName}"}
-    }
-}
-
-// configure the maven publication
-publishing {
-    publications {
-        mavenJava(MavenPublication) {
-            from components.java
-        }
-    }
-
-    // See https://docs.gradle.org/current/userguide/publishing_maven.html for information on how to set up publishing.
+allprojects {
     repositories {
-        // Add repositories to publish to here.
-        // Notice: This block does NOT have the same function as the block in the top level.
-        // The repositories here will be used for publishing your artifact, not for
-        // retrieving dependencies.
-    }
-}
-
-loom {
-    runs {
-        //
-        // This adds a new gradle task that runs the datagen API: "gradlew runDatagenClient"
-        //
-        datagenClient {
-            inherit client
-            name "Data Generation"
-            vmArg "-Dfabric-api.datagen"
-            vmArg "-Dfabric-api.datagen.output-dir=${file("src/main/generated")}"
-            vmArg "-Dfabric-api.datagen.modid=${modid}"
-
-            runDir "build/datagen"
+        mavenCentral()
+        maven {
+            name = "Fabric"
+            url = "https://maven.fabricmc.net/"
+        }
+        maven {
+            name = "Modrinth"
+            url = "https://api.modrinth.com/maven"
+        }
+        maven {
+            name = "MCTest"
+            url = "https://maven.coolerpromc.com/releases/"
         }
     }
 }
 
-sourceSets {
-    main {
-        resources {
-            srcDirs += [
-                    'src/main/generated'
-            ]
+subprojects { subproject ->
+    subproject.plugins.withType(JavaPlugin) {
+        subproject.dependencies {
+            implementation "org.yaml:snakeyaml:${project.snakeyaml_version}"
         }
     }
+
+    if (subproject.name == 'fabric' || subproject.name == 'neoforge') {
+        // 平台 jar 与 sources/javadoc 均保留在 target 下, 通用 jar 额外生成.
+        subproject.tasks.matching {
+            it.name in ['jar', 'remapJar', 'sourcesJar', 'remapSourcesJar', 'javadocJar', 'shadowJar']
+        }.configureEach { task ->
+            def suffix = ''
+            if (task.name in ['sourcesJar', 'remapSourcesJar']) suffix = '-sources'
+            else if (task.name == 'javadocJar') suffix = '-javadoc'
+            archiveFileName = "${project.mod_id}-${project.version}+mc${project.minecraft_version}-${subproject.name}${suffix}.jar"
+            destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
+        }
+    }
+}
+
+tasks.register('universalJar', Zip) {
+    group = 'build'
+    description = '将 Fabric 与 NeoForge 产物合并为单个通用 jar'
+
+    dependsOn ':fabric:jar', ':neoforge:jar'
+
+    archiveFileName = "${project.mod_id}-${project.version}+mc${project.minecraft_version}.jar"
+    destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    from({ zipTree(project(':fabric').tasks.named('jar').get().archiveFile) }) {
+        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
+    }
+    from({ zipTree(project(':neoforge').tasks.named('jar').get().archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
+    }
+}
+
+tasks.register('universalSourcesJar', Zip) {
+    group = 'build'
+    description = '合并 Fabric 与 NeoForge 的源码和资源'
+
+    dependsOn ':fabric:sourcesJar', ':neoforge:sourcesJar'
+
+    archiveFileName = "${project.mod_id}-${project.version}+mc${project.minecraft_version}-sources.jar"
+    destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    from({ zipTree(project(':fabric').tasks.named('sourcesJar').get().archiveFile) }) {
+        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
+    }
+    from({ zipTree(project(':neoforge').tasks.named('sourcesJar').get().archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
+    }
+}
+
+tasks.register('universalJavadocJar', Zip) {
+    group = 'build'
+    description = '合并 Fabric 与 NeoForge 的 javadoc'
+
+    dependsOn ':fabric:javadocJar', ':neoforge:javadocJar'
+
+    archiveFileName = "${project.mod_id}-${project.version}+mc${project.minecraft_version}-javadoc.jar"
+    destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+
+    from({ zipTree(project(':fabric').tasks.named('javadocJar').get().archiveFile) })
+    from({ zipTree(project(':neoforge').tasks.named('javadocJar').get().archiveFile) }) {
+        exclude 'META-INF/MANIFEST.MF'
+    }
+}
+
+tasks.register('build') {
+    group = 'build'
+    description = '构建双端通用 jar 及其 sources/javadoc'
+    dependsOn tasks.named('universalJar'), tasks.named('universalSourcesJar'), tasks.named('universalJavadocJar')
 }

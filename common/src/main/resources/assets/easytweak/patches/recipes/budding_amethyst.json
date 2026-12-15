@@ -1,0 +1,14 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "building",
+  "pattern": [
+    "##",
+    "##"
+  ],
+  "key": {
+    "#": "minecraft:amethyst_block"
+  },
+  "result": {
+    "id": "minecraft:budding_amethyst"
+  }
+}

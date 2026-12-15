@@ -1,0 +1,58 @@
+package com.dearxuan.easytweak.mixin.enchantment;
+
+import com.dearxuan.easytweak.config.ConfigManager;
+import com.dearxuan.easytweak.util.EnchantUtil;
+import com.llamalad7.mixinextras.sugar.Local;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.enchantment.Enchantments;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.ModifyArg;
+
+/**
+ * 强化经验修补: 附魔工具受损时直接消耗玩家经验修复.
+ */
+@Mixin(ItemStack.class)
+public abstract class ItemStackMixin {
+
+    /**
+     * 经验修补消耗经验的奇偶补偿, 与原版 1 经验 = 2 耐久的规则对齐.
+     */
+    @Unique
+    private int easytweak$nextAdditionExperience = 1;
+
+    @ModifyArg(
+            method = "hurtAndBreak(ILnet/minecraft/server/level/ServerLevel;Lnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/item/ItemStack;applyDamage(ILnet/minecraft/server/level/ServerPlayer;Ljava/util/function/Consumer;)V"
+            ),
+            index = 0
+    )
+    private int easytweak$betterMending(int newDamage, @Local(argsOnly = true, ordinal = 0) ServerPlayer player) {
+        if (!ConfigManager.get().Enchantment.Better_Mending
+                || newDamage <= 0
+                || player == null
+                || !((ItemStack) (Object) this).isDamageableItem()
+                || player.totalExperience <= 0
+                || EnchantUtil.levelIn((ItemStack) (Object) this, Enchantments.MENDING) <= 0) {
+            return newDamage;
+        }
+        int currentDamage = ((ItemStack) (Object) this).getDamageValue();
+        int totalDamage = currentDamage + newDamage;
+        int needExp = totalDamage / 2;
+        if (totalDamage % 2 == 1) {
+            needExp += this.easytweak$nextAdditionExperience;
+            this.easytweak$nextAdditionExperience = 1 - this.easytweak$nextAdditionExperience;
+        }
+        if (needExp < player.totalExperience) {
+            player.giveExperiencePoints(-needExp);
+            return 0;
+        }
+        int repaired = player.totalExperience * 2;
+        player.setExperiencePoints(0);
+        return Math.max(0, totalDamage - repaired);
+    }
+}
