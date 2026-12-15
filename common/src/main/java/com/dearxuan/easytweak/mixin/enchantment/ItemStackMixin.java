@@ -40,8 +40,8 @@ public abstract class ItemStackMixin {
                 || EnchantUtil.levelIn((ItemStack) (Object) this, Enchantments.MENDING) <= 0) {
             return newDamage;
         }
-        int currentDamage = ((ItemStack) (Object) this).getDamageValue();
-        int totalDamage = currentDamage + newDamage;
+        // 26.1 的 hurtAndBreak 向 applyDamage 传入的是总损坏值 (当前损坏 + 本次增量), 不是增量
+        int totalDamage = newDamage;
         int needExp = totalDamage / 2;
         if (totalDamage % 2 == 1) {
             needExp += this.easytweak$nextAdditionExperience;
@@ -51,8 +51,10 @@ public abstract class ItemStackMixin {
             player.giveExperiencePoints(-needExp);
             return 0;
         }
+        // 经验不足: 消耗全部可用经验做部分修复 (26.1 的 ServerPlayer.setExperiencePoints
+        // 只调整当前级进度而非总经验, 因此用负数扣减归零)
         int repaired = player.totalExperience * 2;
-        player.setExperiencePoints(0);
+        player.giveExperiencePoints(-player.totalExperience);
         return Math.max(0, totalDamage - repaired);
     }
 }
