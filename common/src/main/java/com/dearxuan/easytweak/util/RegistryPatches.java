@@ -52,8 +52,10 @@ public class RegistryPatches {
                 "riptide"
         };
         for (String name : conflictPatched) {
-            injectPatch(resources, "enchantment/" + name + ".json", "enchantment/" + name + ".json",
-                    ConfigManager.get().Enchantment.Disable_Enchantments_Conflict);
+            // 无限附魔补丁同时承载 Real_Infinity (特殊箭矢不消耗), 需一并注入
+            boolean enabled = ConfigManager.get().Enchantment.Disable_Enchantments_Conflict
+                    || ("infinity".equals(name) && ConfigManager.get().Enchantment.Real_Infinity);
+            injectPatch(resources, "enchantment/" + name + ".json", "enchantment/" + name + ".json", enabled);
         }
         for (String name : new String[]{"power", "punch", "flame"}) {
             injectPatch(resources, "enchantment/" + name + ".json", "enchantment/" + name + ".json",

@@ -5,6 +5,7 @@
   "refmap": "${mod_id}.refmap.json",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
+    "betterSpawner.BaseSpawnerAccessor",
     "betterSpawner.BaseSpawnerFluidMixin",
     "betterSpawner.BaseSpawnerLightMixin",
     "betterSpawner.BaseSpawnerMixin",
@@ -18,6 +19,9 @@
     "gameRule.GhastMixin",
     "gameRule.NetherPortalBlockMixin",
     "gameRule.ZombieVillagerMixin",
+    "mobActivity.CreeperTargetMixin",
+    "mobActivity.MobAccessor",
+    "mobActivity.PiglinMixin",
     "mobGriefing.CreeperMixin",
     "mobGriefing.EnderManTakeBlockGoalMixin",
     "mobGriefing.LargeFireballMixin",
