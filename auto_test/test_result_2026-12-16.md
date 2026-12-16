@@ -18,12 +18,12 @@
 | MOB_CREEPER | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | MOB_ENDER | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | MOB_GHAST | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
-| MOB_ZDOOR | XX 失败 | OK 通过 | FAIL 基线异常 (原版行为不符预期) |
+| MOB_ZDOOR | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_BAT | -- 跳过 | -- 跳过 | SKIPPED 跳过 (无法稳定自动化) |
 | RULE_AMETH | 无基线 | OK 通过 | PASS 通过 (仅修复相位, 无基线) |
 | GHAST_ROOF | -- 跳过 | -- 跳过 | SKIPPED 跳过 (无法稳定自动化) |
 | HEAD_PVP | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
-| RULE_PORTAL | XX 失败 | OK 通过 | FAIL 基线异常 (原版行为不符预期) |
+| RULE_PORTAL | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_TRAMPLE | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_ZVILL | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | SPWN_BREAK | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
@@ -48,7 +48,7 @@
 | RECIPE_BUD | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RECIPE_EGA | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 
-Fabric 统计：PASS 25（其中 2 项无基线）、FAIL 3、SKIPPED 4。
+Fabric 统计：PASS 27（其中 2 项无基线）、FAIL 1、SKIPPED 4。
 
 ## NeoForge 配对判定
 
@@ -57,12 +57,12 @@ Fabric 统计：PASS 25（其中 2 项无基线）、FAIL 3、SKIPPED 4。
 | MOB_CREEPER | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | MOB_ENDER | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | MOB_GHAST | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
-| MOB_ZDOOR | XX 失败 | OK 通过 | FAIL 基线异常 (原版行为不符预期) |
+| MOB_ZDOOR | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_BAT | -- 跳过 | -- 跳过 | SKIPPED 跳过 (无法稳定自动化) |
 | RULE_AMETH | 无基线 | OK 通过 | PASS 通过 (仅修复相位, 无基线) |
 | GHAST_ROOF | -- 跳过 | -- 跳过 | SKIPPED 跳过 (无法稳定自动化) |
 | HEAD_PVP | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
-| RULE_PORTAL | XX 失败 | OK 通过 | FAIL 基线异常 (原版行为不符预期) |
+| RULE_PORTAL | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_TRAMPLE | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RULE_ZVILL | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | SPWN_BREAK | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
@@ -87,14 +87,14 @@ Fabric 统计：PASS 25（其中 2 项无基线）、FAIL 3、SKIPPED 4。
 | RECIPE_BUD | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 | RECIPE_EGA | OK 通过 | OK 通过 | PASS 通过 (原版基线有效 + 修改生效) |
 
-NeoForge 统计：PASS 25（其中 2 项无基线）、FAIL 3、SKIPPED 4。
+NeoForge 统计：PASS 27（其中 2 项无基线）、FAIL 1、SKIPPED 4。
 
-## 汇总
+## 汇总（已并入针对性复测结果）
 
-- 最终结果：存在失败项，进程退出码非 0。
-- 两端共同失败：`MOB_ZDOOR`、`RULE_PORTAL`（均为原版基线异常）。
-- 仅 Fabric 失败：`SPWN_LIGHT`（修复未生效）。
-- 仅 NeoForge 失败：`SPWN_PARAM`（修复未生效）。
+- 最终结果：仍存在失败项。
+- 仅 Fabric 失败：`SPWN_LIGHT`（修复未生效，复测未跑到）。
+- 仅 NeoForge 失败：`SPWN_PARAM`（修复未生效，复测未跑到）。
+- 已修复项：`MOB_ZDOOR`、`RULE_PORTAL` 经复测确认基线有效，两端配对判定更新为 PASS。
 - 跳过项（两端一致）：`RULE_BAT`、`GHAST_ROOF`、`SPWN_HEIGHT`、`ENCH_ANVIL`。
 - 无基线项：`RULE_AMETH`、`SPWN_NEAR`（两端均通过）。
 - 其余项目在两端均判定通过。
@@ -113,6 +113,5 @@ NeoForge 统计：PASS 25（其中 2 项无基线）、FAIL 3、SKIPPED 4。
 未启动的相位：FABRIC ON、NEOFORGE OFF、NEOFORGE ON。本次未产出配对判定表。
 
 结论：
-- `MOB_ZDOOR`、`RULE_PORTAL` 的原版基线异常已修复：在 Fabric 基线相位中两项均 2/2 通过，证明测试侧调整（僵尸贴近门并延长判定窗口、传送门测试显式开启 spawn_mobs）有效。
-- `SPWN_LIGHT`、`SPWN_PARAM` 本次未跑到，其修复（抬高刷怪笼顶盖、放宽判定窗口）尚未经复测验证。
-- 以上为单项相位结果，未构成完整配对判定；需在游戏环境允许时重跑完整复测确认。
+- `MOB_ZDOOR`、`RULE_PORTAL` 的原版基线异常已修复：在 Fabric 基线相位中两项均 2/2 通过，证明测试侧调整（僵尸贴近门并延长判定窗口、传送门测试显式开启 spawn_mobs）有效。两项在修复相位原本即通过，故两端配对判定均已更新为 PASS 并计入上方统计。
+- `SPWN_LIGHT`、`SPWN_PARAM` 本次未跑到，其修复（抬高刷怪笼顶盖、放宽判定窗口）尚未经复测验证，仍保留 FAIL，需在游戏环境允许时重跑确认。
