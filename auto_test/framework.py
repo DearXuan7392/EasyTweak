@@ -20,13 +20,15 @@ Each test item is a SPEC dict (normally defined in specs.py):
           "actions": [ ... ]},              # executed while frozen at this tick
           ...
        ],
+      "skip": "理由"                         # 可选: 无法稳定自动化时保留文件但跳过
     }
 
 Relative block coords [rx,ry,rz] map to absolute (origin_x+rx, base_y+ry, origin_z+rz)
 where base_y = grass_y + 1 (first air above the superflat surface).
 
 Action kinds (a):
-  cmd            cmd, ticks            -> raw server command (executed as the player)
+  cmd            cmd, ticks            -> raw server command (executed as the player);
+                                           supports {oy<N>} = base_y + N coordinate placeholder
   gamerule       rule, value           -> /gamerule
   summon         type, at=[dx,dy,dz], nbt -> summon entity with optional SNBT
   give           item, count, comps    -> /give @s minecraft:item[components] count
@@ -205,6 +207,13 @@ def parse_entities(mc, radius=160):
     return out
 
 
+def expand_coords(text, origin):
+    """把命令中的 {oy<N>} 占位符替换为刷怪区基准 y + N (N 可省略/为负)."""
+    def repl(m):
+        return str(origin[1] + int(m.group(1) or "0"))
+    return re.sub(r"\{oy([+-]?\d*)\}", repl, text)
+
+
 # --------------------------------------------------------------------------- spec loading
 # 类别文件夹顺序 (对应 FEATURES.md 章节), 同类别内按文件名排序
 CATEGORY_ORDER = ["mob_griefing", "game_rule", "better_spawner", "enchantment",
@@ -290,6 +299,8 @@ class Task:
         self.passed = 0
         self.failed = 0
         self.error = None
+        self.skipped = False
+        self.skip_reason = ""
 
 
 def _disp_width(s):
@@ -332,6 +343,8 @@ class Display:
                     f"{bar} {pct:5.1f}%  tick {t.tick}/{t.total}")
         if t.status == "done":
             return f"{GREEN}✔{RESET} {name}  {t.passed}/{t.passed + t.failed} 通过"
+        if t.status == "skipped":
+            return f"{DIM}⊘ {name}  跳过: {t.skip_reason}{RESET}"
         if t.status == "error":
             return f"{RED}✘{RESET} {name}  {t.error or '失败'}"
         return f"{DIM}○ {name}{RESET}"
@@ -407,7 +420,7 @@ class Runner:
         a = act["a"]
         mc = self.mc
         if a == "cmd":
-            mc.cmd(act["cmd"], ticks=act.get("ticks", 3))
+            mc.cmd(expand_coords(act["cmd"], origin), ticks=act.get("ticks", 3))
         elif a == "gamerule":
             val = str(act["value"]).lower() if isinstance(act["value"], bool) else str(act["value"])
             mc.cmd(f"gamerule {act['rule']} {val}")
@@ -630,7 +643,7 @@ class Runner:
                 if drops.get(full, 0) > 0:
                     ok = False
         elif e == "cmd_count":
-            out = mc.cmd(exp["cmd"], ticks=exp.get("ticks", 3))
+            out = mc.cmd(expand_coords(exp["cmd"], origin), ticks=exp.get("ticks", 3))
             cnt = len(re.findall(exp["pattern"], out))
             desc = f"cmd_count({exp['cmd'][:36]})"
             expected = f"{exp.get('min', 0)}..{exp.get('max') if exp.get('max') is not None else '∞'}"
@@ -654,13 +667,13 @@ class Runner:
                       v >= t if op == ">=" else v <= t if op == "<=" else
                       v > t if op == ">" else v < t)
         elif e == "cmd":
-            out = mc.cmd(exp["cmd"], ticks=exp.get("ticks", 3))
+            out = mc.cmd(expand_coords(exp["cmd"], origin), ticks=exp.get("ticks", 3))
             desc = f"cmd({exp['cmd'][:44]})"
             expected = f"contains '{exp['contains']}'"
             actual = out[:160].replace("\n", " | ")
             ok = exp["contains"] in out
         elif e == "cmd_not":
-            out = mc.cmd(exp["cmd"], ticks=exp.get("ticks", 3))
+            out = mc.cmd(expand_coords(exp["cmd"], origin), ticks=exp.get("ticks", 3))
             desc = f"cmd_not({exp['cmd'][:44]})"
             expected = f"lacks '{exp['contains']}'"
             actual = out[:160].replace("\n", " | ")
@@ -677,6 +690,18 @@ class Runner:
         origin = self.allocate(spec)
         logs = self.task_logs.setdefault(spec["id"], [])
         logs.append(f"=== {spec['id']} {spec.get('title','')} origin={origin} ===")
+        if spec.get("skip"):
+            reason = spec["skip"]
+            task.status = "skipped"
+            task.skipped = True
+            task.skip_reason = reason
+            logs.append(f"{spec['id']}: SKIP {reason}")
+            self.test_summary.append({
+                "id": spec["id"], "title": spec.get("title", ""),
+                "checks": 0, "passed": 0, "failed": 0, "skipped": True,
+                "ticks": 0, "origin_x": None,
+            })
+            return True
         self.mc.freeze()
         self.clear_area(spec, origin)
         # 测试世界里的所有非玩家实体一律清空, 避免上一轮运行残留干扰
@@ -685,6 +710,7 @@ class Runner:
         logs.append(f"blocks placed={placed} skipped={skipped}")
         # 每个测试开始前恢复玩家/世界基线, 保证测试互不污染
         self.mc.cmd("gamerule random_tick_speed 3")
+        self.mc.cmd("gamerule minecraft:spawn_mobs false")
         self.mc.cmd("gamemode creative")
         self.mc.cmd("effect clear @s")
         self.mc.cmd("clear @s")
@@ -710,6 +736,7 @@ class Runner:
         finally:
             try:
                 self.mc.cmd("gamerule random_tick_speed 3")
+                self.mc.cmd("gamerule minecraft:spawn_mobs false")
                 self.mc.cmd("gamemode creative")
                 self.mc.cmd("effect clear @s")
                 self.mc.cmd("kill @e[type=item]")
@@ -718,7 +745,7 @@ class Runner:
                 pass
         self.test_summary.append({
             "id": spec["id"], "title": spec.get("title", ""),
-            "checks": passed + failed, "passed": passed, "failed": failed,
+            "checks": passed + failed, "passed": passed, "failed": failed, "skipped": False,
             "ticks": cur, "origin_x": origin[0],
         })
         logs.append(f"{spec['id']}: passed={passed} failed={failed} ticks={cur}")

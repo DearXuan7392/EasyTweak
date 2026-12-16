@@ -13,7 +13,8 @@ OFF (负控): 原版耐久 -1 (damage 51), 经验不变.
 
 ON  (Better_Mending=true): 带 mending 的受损铁镐挖掘方块时, 消耗玩家经验抵消损坏,
     工具修复至完好 (damage 0), 消耗经验 = 修复耐久 / 2 (奇偶交替补偿).
-OFF (负控): 原版耐久 -1 (damage 51), 经验不变 (经验先清零, 挖掘不消耗).
+OFF (负控): 原版耐久 -1 (damage 51), 经验不变 (经验先清零再给予 100 点,
+原版经验修补只在拾取经验球时生效, 挖掘不触发, 经验保持 100).
 
 注意: 26.1 的 /xp set 0 points 只调整当前级进度、不清空累计经验 (totalExperience
 残留), 因此测试用大额负数 /xp add 归零经验.
@@ -21,7 +22,7 @@ OFF (负控): 原版耐久 -1 (damage 51), 经验不变 (经验先清零, 挖掘
 流程: 100 经验 + damage 50 的经验修补铁镐, 挖掘 1 块石头.
 判定 (tick 5):
   - ON: XpTotal == 74 (消耗 26 经验) 且主手铁镐 damage 0
-  - OFF: XpTotal == 0 且主手铁镐 damage 51
+  - OFF: XpTotal == 100 且主手铁镐 damage 51
 """
 def mending_spec(sid, expect_better):
     damage_check = ({"e": "cmd",
@@ -50,7 +51,7 @@ def mending_spec(sid, expect_better):
             ]},
             {"tick": 5, "expect": [
                 {"e": "entity_data", "selector": "@s", "key": "XpTotal", "op": "==",
-                 "value": 74 if expect_better else 0},
+                 "value": 74 if expect_better else 100},
                 damage_check,
             ]},
         ],

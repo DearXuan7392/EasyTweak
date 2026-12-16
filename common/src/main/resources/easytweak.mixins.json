@@ -6,12 +6,9 @@
   "compatibilityLevel": "JAVA_21",
   "mixins": [
     "betterSpawner.BaseSpawnerAccessor",
-    "betterSpawner.BaseSpawnerFluidMixin",
     "betterSpawner.BaseSpawnerLightMixin",
     "betterSpawner.BaseSpawnerMixin",
     "betterSpawner.SpawnEggItemMixin",
-    "betterSpawner.SpawnerBlockMixin",
-    "enchantment.ItemStackMixin",
     "enchantment.PlayerMixin",
     "gameRule.BatMixin",
     "gameRule.BuddingAmethystMixin",

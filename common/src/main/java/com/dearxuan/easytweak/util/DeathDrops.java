@@ -35,6 +35,8 @@ public class DeathDrops {
 
     /**
      * 玩家被其他玩家击杀时, 在死亡地点掉落其头颅.
+     * 注意: NeoForge 的 LivingDeathEvent 在 die() 写入 lastDeathLocation 之前触发,
+     * 不能依赖 getLastDeathLocation, 死亡时刻的实体位置即死亡地点.
      */
     public static void onPlayerDeath(Player player, DamageSource source) {
         if (!ConfigManager.get().GameRule.Drop_Player_Head) {
@@ -46,10 +48,9 @@ public class DeathDrops {
         String name = player.getName().getString();
         ItemStack head = new ItemStack(Items.PLAYER_HEAD, 1);
         head.set(DataComponents.PROFILE, ResolvableProfile.createUnresolved(name));
-        player.getLastDeathLocation().ifPresent(pos -> {
-            BlockPos blockPos = pos.pos();
-            Containers.dropItemStack(player.level(), blockPos.getX() + 0.5, blockPos.getY() + 0.5, blockPos.getZ() + 0.5, head);
-        });
+        GlobalPos deathPos = GlobalPos.of(player.level().dimension(), player.blockPosition());
+        BlockPos blockPos = deathPos.pos();
+        Containers.dropItemStack(player.level(), blockPos.getX() + 0.5, blockPos.getY() + 0.5, blockPos.getZ() + 0.5, head);
     }
 
     /**

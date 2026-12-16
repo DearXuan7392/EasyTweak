@@ -3,11 +3,14 @@
 ON  (Disable_Ghast_Griefing=true): 火球命中不再破坏方块, 但仍对生物造成伤害.
 OFF (负控): 原版火球爆炸破坏方块.
 
-布局: 7x7 石台, 猪 (y+1) 在中央, 恶魂火球自 y+7 垂直下落.
+布局: 7x7 石台, 猪 (y+1) 置于火球落点旁侧 (不阻挡火球路径), 恶魂火球自 y+7 垂直
+下落命中石台.
 判定 (tick 80):
   - 火球已爆炸消失 (ALIVE 不出现)
   - 猪受到伤害 (UNDAMAGED 不出现)
-  - ON: 台面石块完好; OFF: 台面石块被炸毁.
+  - ON: 石块完好; OFF: 命中点正下方石块被炸毁 (变空气). 火球威力设为 3:
+    26.1 爆炸逐格扣减方块抗性 ((抗性+0.3)*0.3), 威力 1 的火球无法摧毁石头,
+    威力 3 才能稳定炸毁命中点下方石块 (与苦力怕半径相同).
 """
 from helpers import say_not
 
@@ -29,10 +32,10 @@ def spec(sid, expect_intact):
         "blocks": platform,
         "timeline": [
             {"tick": 0, "actions": [
-                {"a": "summon", "type": "pig", "at": [3, 1, 3],
+                {"a": "summon", "type": "pig", "at": [4, 1, 4],
                  "nbt": '{NoAI:1b,PersistenceRequired:1b,Tags:["et_pig"]}'},
                 {"a": "summon", "type": "fireball", "at": [3, 7, 3],
-                 "nbt": '{ExplosionPower:1b,Motion:[0.0,-0.45,0.0],Tags:["et_fb"]}'},
+                 "nbt": '{ExplosionPower:3b,Motion:[0.0,-0.45,0.0],Tags:["et_fb"]}'},
             ]},
             {"tick": 12, "expect": [{"e": "entities", "type": "pig", "min": 1}]},
             {"tick": 80, "expect": [

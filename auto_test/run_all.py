@@ -1,31 +1,30 @@
-"""EasyTweak 自动化测试主脚本 (参考 EasyHopper auto_test, 相位式配置).
+"""EasyTweak 自动化测试主脚本 (原版基线 + 修复 配对判定).
 
-EasyTweak 没有运行时配置命令, 配置在启动时从 config/easytweak.yaml 读取一次,
-因此按「相位」组织: 每个相位先把对应配置写入 <loader>/runs/client/config/easytweak.yaml,
-再启动 (或复用) 对应加载器的客户端, 跑完该相位全部测试后退出游戏.
+EasyTweak 没有运行时配置命令, 配置在启动时从 config/easytweak.yaml 读取一次.
+每个测试按两个相位运行, 两个加载器均完整运行:
+  - OFF 基线相位: 原版配置 (全部关闭), 验证原版行为确实存在 (证明测试方法有效).
+  - ON  修复相位: 修改配置 (全部开启), 验证 mod 修改生效.
+
+只有"原版基线有效"且"修改后生效"同时成立, 该测试才判定成功. 基线结果先暂存,
+不在当相位单独宣布成功; 全部相位跑完后按测试项统一配对输出最终结论.
+
+每次运行都执行完整的选中测试集, 不使用通过记录. 开发时可用 --only / --cat /
+--file 缩小范围 (会自动同时选中对应的基线/修复两侧).
 
 用法:
-    python run_all.py                  # 全部相位: fabric-on, fabric-off, neoforge-on
-    python run_all.py --phase on      # 只跑 fabric ON 相位
-    python run_all.py --loader fabric --phase both   # fabric 两个相位
-    python run_all.py --only CREEPER,PORTAL           # 只跑指定测试项 (按 id 过滤)
-    python run_all.py --cat mob_griefing,enchantment   # 只跑指定类别文件夹
-    python run_all.py --force                         # 忽略通过记录, 强制重跑
-    python run_all.py --reset                         # 清空通过记录后退出
+    python run_all.py                          # fabric/neoforge × 基线/修复 全部测试
+    python run_all.py --only MOB_CREEPER       # 只跑指定测试 (自动含基线侧)
+    python run_all.py --cat mob_griefing       # 只跑指定类别
+    python run_all.py --file mob_griefing/test_creeper.py
+    python run_all.py --loader neoforge        # 只跑指定加载器
 
-通过记录 (auto_test/passed.json): 实际执行且全部检查点通过的项目会被记录,
-下次运行自动跳过 (不启动游戏); 失败/出错/被跳过的项目不会记录, 下次仍会执行.
-跳过时按 loader+phase+id 维度匹配, 换加载器或相位不影响各自记录.
-
-游戏通过项目 gradlew.bat 启动 (系统 gradle 亦可), MCTest 控制端口 25599.
+游戏通过项目 gradlew.bat 启动, MCTest 控制端口 25599.
 启动前强制 options.txt 使用 vulkan 图形后端 (本机 OpenGL 会原生崩溃).
 全部相位结束后恢复默认配置文件.
 """
 import argparse
 import glob
-import json
 import os
-import shutil
 import socket
 import subprocess
 import sys
@@ -43,35 +42,8 @@ if os.name == "nt":
 ROOT = os.path.dirname(fw.HERE)
 PORT = 25599
 STARTUP_TIMEOUT = 300
-SPECS_PATH = os.path.join(fw.HERE, "specs.py")
-PASSED_FILE = os.path.join(fw.HERE, "passed.json")
 
-
-def load_passed():
-    """读取通过记录: {"<loader>:<phase>:<id>": {"file": ..., "time": ...}}"""
-    try:
-        with open(PASSED_FILE, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def save_passed(record):
-    try:
-        with open(PASSED_FILE, "w", encoding="utf-8") as f:
-            json.dump(record, f, ensure_ascii=False, indent=1, sort_keys=True)
-    except OSError as e:
-        print(f"[record] 写入通过记录失败: {e}")
-
-
-def mark_passed(loader, phase, ids, file_map):
-    record = load_passed()
-    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
-    for tid in ids:
-        record[f"{loader}:{phase}:{tid}"] = {"file": file_map.get(tid, ""), "time": stamp}
-    save_passed(record)
-
-# 各配置项的默认值 (ModConfig.java), 测试结束后恢复
+# 各配置项默认值 (ModConfig.java), 基线相位与测试结束后恢复
 DEFAULT_CFG = {
     "MobGriefing": {"Disable_Enderman_Pick_Up": False, "Disable_Creeper_Griefing": False,
                     "Disable_Ghast_Griefing": False, "Disable_Zombie_Break_Door": False},
@@ -92,7 +64,7 @@ DEFAULT_CFG = {
     "Recipes": {"Enchanted_Golden_Apple": False, "Budding_Amethyst": False},
 }
 
-# ON 相位: 全部功能开启, 刷怪笼参数与堆叠数改为测试值
+# 修复相位: 全部功能开启, 刷怪笼参数与堆叠数改为测试值
 ON_CFG = {
     "MobGriefing": {"Disable_Enderman_Pick_Up": True, "Disable_Creeper_Griefing": True,
                     "Disable_Ghast_Griefing": True, "Disable_Zombie_Break_Door": True},
@@ -297,9 +269,8 @@ def shutdown_game(mc, proc, logf, loader):
 
 
 def run_phase(loader, phase, specs):
-    print(f"\n================ {loader.upper()} 相位 {phase.upper()} "
-          f"({len(specs)} 项) ================")
-    cfg = ON_CFG if phase == "on" else DEFAULT_CFG
+    cfg = DEFAULT_CFG if phase == "off" else ON_CFG
+    print(f"\n================ {loader.upper()} {phase.upper()} 相位 ({len(specs)} 项) ================")
     path = write_config(loader, cfg)
     print(f"[config] 已写入 {path}")
     mc = None
@@ -342,109 +313,174 @@ def run_phase(loader, phase, specs):
     return runner
 
 
-def print_merged(results, skipped=None):
-    print("\n================ 合并结果 ================")
+def _sum_state(summary):
+    if summary is None:
+        return "missing"
+    if summary.get("skipped"):
+        return "skipped"
+    if summary.get("failed", -1) == -1:
+        return "error"
+    if summary.get("failed", 0) > 0:
+        return "fail"
+    if summary.get("checks", 0) == 0:
+        return "error"
+    return "pass"
+
+
+def build_pairs(on_list, off_list, on_runner, off_runner):
+    """按测试文件配对 ON/OFF 结果, 保持 ON 列表顺序."""
+    off_file = {s["id"]: s.get("_file", s["id"]) for s in off_list}
+    on_file = {s["id"]: s.get("_file", s["id"]) for s in on_list}
+    off_res = {}
+    if off_runner:
+        for r in off_runner.test_summary:
+            off_res[off_file.get(r["id"], r["id"])] = r
+    on_res = {}
+    if on_runner:
+        for r in on_runner.test_summary:
+            on_res[on_file.get(r["id"], r["id"])] = r
+
+    ordered = []
+    seen = set()
+    for s in on_list:
+        f = s.get("_file", s["id"])
+        if f not in seen:
+            seen.add(f)
+            ordered.append((f, s["id"], s.get("title", "")))
+    for s in off_list:
+        f = s.get("_file", s["id"])
+        if f not in seen:
+            seen.add(f)
+            ordered.append((f, s["id"], s.get("title", "")))
+
+    pairs = []
+    for f, sid, title in ordered:
+        pairs.append({
+            "id": sid, "title": title,
+            "on": on_res.get(f), "off": off_res.get(f),
+            "on_has_spec": f in set(on_file.values()),
+            "off_has_spec": f in set(off_file.values()),
+        })
+    return pairs
+
+
+def verdict(pair):
+    """返回 (状态, 说明): 基线有效且修复生效才成功."""
+    on, off = pair["on"], pair["off"]
+    on_st, off_st = _sum_state(on), _sum_state(off)
+    if on_st == "skipped" or off_st == "skipped":
+        return "skipped", "跳过 (无法稳定自动化)"
+    if pair["off_has_spec"] and off_st in ("missing", "error"):
+        return "fail", "基线未执行/异常"
+    if on_st in ("missing", "error"):
+        return "fail", "修复相位未执行/异常"
+    if pair["off_has_spec"] and off_st != "pass":
+        return "fail", "基线异常 (原版行为不符预期)"
+    if on_st != "pass":
+        return "fail", "修复未生效"
+    if pair["off_has_spec"]:
+        return "pass", "通过 (原版基线有效 + 修改生效)"
+    return "pass", "通过 (仅修复相位, 无基线)"
+
+
+def print_paired(label, pairs, on_runner, off_runner):
+    print(f"\n================ {label} 配对判定 ================")
+    print(f"{'测试ID':<16}{'原版基线':<11}{'修改后':<11}{'判定'}")
+    print("-" * 72)
+    marks = {"pass": "OK 通过", "fail": "XX 失败", "skipped": "-- 跳过",
+             "error": "!! 异常", "missing": "?? 未跑"}
     all_ok = True
-    for (label, runner) in results:
-        print(f"--- {label} ---")
-        if runner is None:
-            print("  启动失败 / 未执行")
+    for pair in pairs:
+        on_st, off_st = _sum_state(pair["on"]), _sum_state(pair["off"])
+        off_cell = marks.get(off_st, off_st) if pair["off_has_spec"] else "无基线"
+        on_cell = marks.get(on_st, on_st) if pair["on_has_spec"] else "无此项"
+        status, note = verdict(pair)
+        if status == "fail":
             all_ok = False
-            continue
-        for r in runner.test_summary:
-            if r["failed"] == -1:
-                cell = "ERR"
-                all_ok = False
-            elif r["failed"] > 0:
-                cell = f"✘ {r['passed']}/{r['checks']}"
-                all_ok = False
-            else:
-                cell = f"✔ {r['passed']}/{r['checks']}"
-            print(f"  {r['id']:<14} {cell}")
-        if any(x["failed"] != 0 for x in runner.test_summary):
+        print(f"{pair['id']:<16}{off_cell:<11}{on_cell:<11}{status.upper()} {note}")
+    print("-" * 72)
+    for runner in (off_runner, on_runner):
+        if runner is not None and any(r["failed"] != 0 for r in runner.test_summary):
             runner.print_error_details()
-    print("-" * 40)
-    if skipped:
-        print(f"已跳过 {len(skipped)} 个历史通过项 (不重跑): "
-              + ", ".join(f"{label}:{tid}" for label, tid in skipped))
-    if all_ok:
-        print("全部执行项通过。")
-    return 0 if all_ok else 1
+    return all_ok
+
+
+def expand_want(want):
+    """--only 指定一侧 id 时, 自动纳入配对的另一侧 (ON <-> ON_OFF)."""
+    out = set(want)
+    for w in want:
+        out.add(w + "_OFF" if not w.endswith("_OFF") else w[:-4])
+    return out
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--loader", default="all", choices=["fabric", "neoforge", "all"])
-    ap.add_argument("--phase", default="all", choices=["on", "off", "all"])
-    ap.add_argument("--only", default="", help="逗号分隔的测试 id, 只跑指定项目")
-    ap.add_argument("--cat", default="", help="逗号分隔的类别文件夹名, 只跑指定类别 (如 mob_griefing,enchantment)")
-    ap.add_argument("--force", action="store_true", help="忽略通过记录, 强制重跑所有选中项")
-    ap.add_argument("--reset", action="store_true", help="清空通过记录后退出")
+    ap.add_argument("--only", default="", help="逗号分隔的测试 id, 只跑指定项目 (自动含基线侧)")
+    ap.add_argument("--cat", default="", help="逗号分隔的类别文件夹名, 只跑指定类别")
+    ap.add_argument("--file", default="",
+                    help="逗号分隔的测试文件, 只跑指定项目 (可省略路径与 .py 后缀)")
     args = ap.parse_args()
 
     import specs
 
-    if args.reset:
-        save_passed({})
-        print("[record] 已清空通过记录")
-        return 0
-
     loaders = ["fabric", "neoforge"] if args.loader == "all" else [args.loader]
-    phases = ["on", "off"] if args.phase == "all" else [args.phase]
-    want = {s.strip().upper() for s in args.only.split(",") if s.strip()}
+    want = expand_want({s.strip().upper() for s in args.only.split(",") if s.strip()})
     cats = {s.strip() for s in args.cat.split(",") if s.strip()}
-    passed = {} if args.force else load_passed()
+    files = set()
+    for t in args.file.replace("\\", "/").split(","):
+        t = t.strip()
+        if not t:
+            continue
+        if t.startswith("./"):
+            t = t[2:]
+        files.add(t[:-3] if t.endswith(".py") else t)
 
-    plan = []
-    for loader in loaders:
-        for phase in phases:
-            # OFF 负控相位只对 fabric 跑一遍即可 (common 逻辑一致)
-            if phase == "off" and loader != "fabric":
-                continue
-            plan.append((loader, phase))
-
-    results = []
-    skipped_all = []
-    for loader, phase in plan:
-        full_list = specs.SPECS_ON if phase == "on" else specs.SPECS_OFF
-        spec_list = []
-        skipped = []
+    def select(full_list):
+        out = []
         for s in full_list:
-            key = f"{loader}:{phase}:{s['id']}"
-            if not args.force and key in passed:
-                skipped.append(s["id"])
-                continue
             if want and s["id"].upper() not in want:
                 continue
             if cats and not any(s.get("_file", "").startswith(c + "/") for c in cats):
                 continue
-            spec_list.append(s)
-        if skipped:
-            skipped_all += [(f"{loader}-{phase}", tid) for tid in skipped]
-            print(f"[skip] {loader}-{phase}: 已通过 {len(skipped)} 项, 跳过: {', '.join(skipped)}")
-        if not spec_list:
-            continue  # 全部已通过/无匹配: 不启动游戏
-        runner = run_phase(loader, phase, spec_list)
-        results.append((f"{loader}-{phase}", runner))
-        # 记录本轮实际执行且全部检查通过的项
-        if runner is not None:
-            ok_ids = [r["id"] for r in runner.test_summary
-                      if r["checks"] > 0 and r["failed"] == 0]
-            if ok_ids:
-                mark_passed(loader, phase, ok_ids,
-                            {s["id"]: s.get("_file", "") for s in spec_list})
-                print(f"[record] {loader}-{phase}: 已记录通过 {len(ok_ids)} 项")
+            if files:
+                f = s.get("_file", "")
+                f = f[:-3] if f.endswith(".py") else f
+                if not any(t == f or f.endswith("/" + t) for t in files):
+                    continue
+            out.append(s)
+        return out
 
-    if skipped_all:
-        print(f"\n[skip] 累计跳过已通过项 {len(skipped_all)} 个 (用 --force 强制重跑, --reset 清空记录)")
+    on_specs = select(specs.SPECS_ON)
+    off_specs = select(specs.SPECS_OFF)
+    total = len(on_specs) + len(off_specs)
+    if total == 0:
+        print("[select] 没有匹配的测试项")
+        return 1
+    print(f"[select] 修复相位 {len(on_specs)} 项 / 基线相位 {len(off_specs)} 项 "
+          f"× {len(loaders)} 个加载器")
 
-    write_default = True
+    results = {}
+    for loader in loaders:
+        # 先跑原版基线 (暂存, 不在当相位宣布成功), 再跑修复, 最后统一配对判定
+        off_runner = run_phase(loader, "off", off_specs) if off_specs else None
+        on_runner = run_phase(loader, "on", on_specs) if on_specs else None
+        results[loader] = (on_runner, off_runner)
+
+    all_ok = True
+    for loader in loaders:
+        on_runner, off_runner = results[loader]
+        pairs = build_pairs(on_specs, off_specs, on_runner, off_runner)
+        if not print_paired(loader, pairs, on_runner, off_runner):
+            all_ok = False
+
     for loader in loaders:
         write_config(loader, DEFAULT_CFG)
-    if write_default:
-        print("[config] 已恢复默认配置文件 (全部关闭, 下次启动生效)")
+    print("[config] 已恢复默认配置文件 (全部关闭, 下次启动生效)")
 
-    return print_merged(results, skipped_all)
+    print("\n" + "=" * 72)
+    print("全部配对判定通过。" if all_ok else "存在失败项, 详见上方判定表。")
+    return 0 if all_ok else 1
 
 
 if __name__ == "__main__":

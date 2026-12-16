@@ -5,7 +5,11 @@
   "refmap": "${mod_id}.refmap.json",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "enchantment.AnvilMenuMixin"
+    "betterSpawner.BaseSpawnerFluidMixin",
+    "betterSpawner.BaseSpawnerVanillaSpawnChecksMixin",
+    "betterSpawner.SpawnerBlockMixin",
+    "enchantment.AnvilMenuMixin",
+    "enchantment.ItemStackMixin"
   ],
   "client": [],
   "server": [],

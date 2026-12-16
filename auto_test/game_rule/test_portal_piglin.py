@@ -4,6 +4,8 @@ ON  (Disable_Nether_Portal_Spawning_Zombified_Piglin=true): 随机刻不刷猪�
 OFF (负控): 原版地狱门方块随机刻生成僵尸猪灵.
 
 布局: 6x6 黑曜石门框 + 填充下界传送门方块, random_tick_speed=10000 加速随机刻.
+传送门随机刻生成猪灵受 minecraft:spawn_mobs 控制, 测试世界默认关闭, 故 tick 0 显式开启;
+框架在每测试结束后恢复. 两侧都开启, 保证 ON 相位能真正验证开关 (否则恒无猪灵).
 判定 (tick 401): 传送门 4x4 内是否出现僵尸猪灵.
 """
 def spec(sid, expect_piglin):
@@ -23,6 +25,7 @@ def spec(sid, expect_piglin):
                 {"a": "fill_rel", "from": [1, 1, 0], "to": [4, 4, 0],
                  "id": "minecraft:nether_portal[axis=x]"},
                 {"a": "gamerule", "rule": "random_tick_speed", "value": 10000},
+                {"a": "gamerule", "rule": "minecraft:spawn_mobs", "value": True},
                 {"a": "tp_rel", "d": [3, 0, 4]},
             ]},
             {"tick": 1, "expect": [

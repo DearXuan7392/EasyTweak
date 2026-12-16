@@ -17,7 +17,9 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
 /**
- * 取消刷怪笼的光照限制: 刷怪笼生成怪物时跳过放置规则与生物自身的生成规则检查.
+ * 刷怪笼光照限制解除: 跳过刷怪位置放置规则检查 (SpawnPlacements).
+ * 实体自身生成规则 (mob.checkSpawnRules) 的注入点在两端不同:
+ * Fabric 见 BaseSpawnerVanillaSpawnChecksMixin, NeoForge 见 BaseSpawnerNeoForgeMixin.
  */
 @Mixin(BaseSpawner.class)
 public class BaseSpawnerLightMixin {
@@ -40,19 +42,5 @@ public class BaseSpawnerLightMixin {
             return true;
         }
         return original.call(type, level, spawnReason, pos, random);
-    }
-
-    @WrapOperation(
-            method = "serverTick",
-            at = @At(
-                    value = "INVOKE",
-                    target = "Lnet/minecraft/world/entity/Mob;checkSpawnRules(Lnet/minecraft/world/level/LevelAccessor;Lnet/minecraft/world/entity/EntitySpawnReason;)Z"
-            )
-    )
-    private boolean easytweak$ignoreMobSpawnRules(Mob instance, LevelAccessor level, EntitySpawnReason spawnReason, Operation<Boolean> original) {
-        if (ConfigManager.get().BetterSpawner.Disable_Light_Restriction) {
-            return true;
-        }
-        return original.call(instance, level, spawnReason);
     }
 }
