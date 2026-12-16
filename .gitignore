@@ -30,3 +30,6 @@ target
 # python
 __pycache__
 *.pyc
+
+# workbuddy 项目数据
+.workbuddy/

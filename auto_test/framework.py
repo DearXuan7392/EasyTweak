@@ -369,10 +369,13 @@ class Display:
 
 # --------------------------------------------------------------------------- runner
 class Runner:
-    def __init__(self, mc, base_y, gap=10):
+    def __init__(self, mc, base_y, gap=10, loader=None, quiet=False):
         self.mc = mc
         self.base_y = base_y
         self.gap = gap
+        self.loader = loader
+        # 双端并行时关闭光标刷新的实时显示, 改为每个测试完成打印一行, 避免两个 Display 抢占 stdout
+        self.quiet = quiet
         self.next_x = 0
         self.results = []
         self.test_summary = []
@@ -757,9 +760,10 @@ class Runner:
         return failed == 0
 
     def run_all(self, specs):
-        tasks = [Task(s) for s in specs]
-        display = Display(tasks)
-        display.start()
+        tasks = [Task(s, self.loader) for s in specs]
+        display = None if self.quiet else Display(tasks)
+        if display:
+            display.start()
         for i, (spec, task) in enumerate(zip(specs, tasks)):
             try:
                 self.run_test(spec, task)
@@ -795,7 +799,18 @@ class Runner:
             self.mc.cmd("kill @e[type=item]")
         except Exception:
             pass
-        display.stop()
+        if display:
+            display.stop()
+        else:
+            # 并行模式下实时显示已关闭, 这里补打每个测试的最终结果
+            for t in tasks:
+                pref = f"{t.loader:<9} " if t.loader else ""
+                if t.status == "skipped":
+                    print(f"{DIM}⊘ {pref}{t.id:<14} 跳过: {t.skip_reason}{RESET}")
+                elif t.status == "error":
+                    print(f"{RED}✘ {pref}{t.id:<14} {t.error or '失败'}{RESET}")
+                else:
+                    print(f"{GREEN}✔ {pref}{t.id:<14} {t.passed}/{t.passed + t.failed} 通过{RESET}")
         return self.test_summary
 
     def print_error_details(self):

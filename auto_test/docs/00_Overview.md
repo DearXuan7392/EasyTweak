@@ -19,12 +19,22 @@ EasyTweak 的功能均由配置文件控制且在启动时读取一次，因此�
 在 `auto_test/` 下执行（需安装 websocket-client 的 Python 环境）：
 
 ```
-python run_all.py                          # 全部: 两个加载器 × 基线/修复 × 所有测试
+python run_all.py                          # 全部: 两个加载器并行 × 基线/修复 × 所有测试
 python run_all.py --loader fabric          # 只跑指定加载器 (fabric / neoforge)
 python run_all.py --only MOB_CREEPER       # 只跑指定测试 id (自动同时选中其基线侧)
 python run_all.py --cat mob_griefing,enchantment   # 只跑指定类别文件夹
 python run_all.py --file mob_griefing/test_creeper.py   # 只跑指定测试文件
+python run_all.py --result out.md          # 指定结果文件路径 (默认 test_result_<时间戳>.md)
 ```
+
+并行与结果落盘：
+
+- `fabric` 用控制端口 25599、`neoforge` 用 25600（MCTest 读 `MCTEST_PORT`），两端**同时启动**。
+- 相位按「全关基线 → 全开修复」串行，但每个相位内两端并行，各自一次启动跑完该相位全部测试；
+  因此完整运行只有 2 轮启动（原为 4 轮），耗时约减半。
+- 启动前写入两端 `options.txt`：主音量 0、`maxFps 10`、`renderDistance 4`（并把 `graphicsPreset` 设为
+  `custom` 防止 fancy 预设覆盖视距），降低双客户端并行时的资源占用。
+- 每次运行自动把完整输出写到 `auto_test/test_result_<时间戳>.md`（可用 `--result` 覆盖），含运行参数、逐项结果与配对判定。
 
 - 默认全选（2 加载器 × 2 相位 × 全部测试）；`--only` / `--cat` / `--file` / `--loader`
   可任意组合缩小范围，便于开发过程中针对性测试某个功能。

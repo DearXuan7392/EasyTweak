@@ -23,11 +23,13 @@ EasyTweak 没有运行时配置命令, 配置在启动时从 config/easytweak.ya
 全部相位结束后恢复默认配置文件.
 """
 import argparse
+import datetime
 import glob
 import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 import framework as fw
@@ -40,7 +42,9 @@ if os.name == "nt":
         pass
 
 ROOT = os.path.dirname(fw.HERE)
-PORT = 25599
+# 双端并行: 每个加载器使用独立控制端口, 避免 WebSocket 冲突 (MCTest 通过 MCTEST_PORT 环境变量读取)
+PORTS = {"fabric": 25599, "neoforge": 25600}
+PORT = PORTS["fabric"]  # 兼容旧引用
 STARTUP_TIMEOUT = 300
 
 # 各配置项默认值 (ModConfig.java), 基线相位与测试结束后恢复
@@ -108,13 +112,29 @@ def write_config(loader, cfg):
 
 
 def ensure_vulkan(loader):
+    """启动前写入 options.txt: Vulkan 后端 + 静音/低帧率/短视距, 降低双端并行时的资源占用.
+
+    经 MCTest 用冻结时间步进而非真实等待推进游戏, 低 FPS 不影响测试判定;
+    视距 4 区块足够覆盖所有本地测试区 (测试原点间距仅 10 格)。
+    """
     path = os.path.join(ROOT, loader, "runs", "client", "options.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     lines = []
     if os.path.exists(path):
         with open(path, encoding="utf-8") as f:
             lines = f.read().splitlines()
-    keys = {"preferredGraphicsBackend": '"vulkan"', "startedCleanly": "true"}
+    keys = {
+        "preferredGraphicsBackend": '"vulkan"',
+        "startedCleanly": "true",
+        # 性能/静音设置: 主音量 0 (静音), 关闭垂直同步并把帧率上限设为 10, 视距 4 区块
+        "soundCategory_master": "0.0",
+        "enableVsync": "false",
+        "maxFps": "10",
+        # graphicsPreset 必须为 custom, 否则 fancy 预设会在启动时把 renderDistance 覆盖回 16
+        "graphicsPreset": '"custom"',
+        "renderDistance": "4",
+        "simulationDistance": "4",
+    }
     seen = set()
     out = []
     for line in lines:
@@ -240,8 +260,7 @@ def launch_game(loader, port):
     return mc, proc, logf
 
 
-def shutdown_game(mc, proc, logf, loader):
-    port = PORT
+def shutdown_game(mc, proc, logf, loader, port=PORT):
     pid = None
     try:
         pid = mc.call("status").get("pid")
@@ -268,31 +287,32 @@ def shutdown_game(mc, proc, logf, loader):
     print(f"[game] {loader} 客户端已关闭")
 
 
-def run_phase(loader, phase, specs):
+def run_phase(loader, phase, specs, quiet=False):
+    port = PORTS[loader]
     cfg = DEFAULT_CFG if phase == "off" else ON_CFG
-    print(f"\n================ {loader.upper()} {phase.upper()} 相位 ({len(specs)} 项) ================")
+    print(f"\n================ {loader.upper()} {phase.upper()} 相位 ({len(specs)} 项, 端口 {port}) ================")
     path = write_config(loader, cfg)
     print(f"[config] 已写入 {path}")
     mc = None
     proc = None
     logf = None
     runner = None
-    if port_open():
+    if port_open(port):
         # 配置随启动读取, 已运行的客户端必须退出后重启
         try:
-            old = fw.MC(timeout=8)
+            old = fw.MC(url=f"ws://127.0.0.1:{port}/", timeout=8)
             old.quit()
             old.close()
         except Exception:
             pass
-        wait_ports_closed([PORT], 120)
-        print("[game] 已退出旧客户端 (配置需随启动加载)")
-    mc, proc, logf = launch_game(loader, PORT)
+        wait_ports_closed([port], 120)
+        print(f"[{loader}] 已退出旧客户端 (配置需随启动加载)")
+    mc, proc, logf = launch_game(loader, port)
     try:
         base_y, grass_y = fw.setup_world(mc, f"EasyTweak Test {phase} {loader}")
-        print(f"[world] grass_y={grass_y} base_y={base_y}")
+        print(f"[{loader}] grass_y={grass_y} base_y={base_y}")
         mc.unfreeze()
-        runner = fw.Runner(mc, base_y)
+        runner = fw.Runner(mc, base_y, loader=loader, quiet=quiet)
         try:
             runner.run_all(specs)
         finally:
@@ -308,8 +328,9 @@ def run_phase(loader, phase, specs):
         print_crash_logs(loader)
     except Exception as e:  # noqa
         print(f"[{loader}] 相位异常: {e}")
+        print_crash_logs(loader)
     finally:
-        shutdown_game(mc, proc, logf, loader)
+        shutdown_game(mc, proc, logf, loader, port)
     return runner
 
 
@@ -413,15 +434,55 @@ def expand_want(want):
     return out
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--loader", default="all", choices=["fabric", "neoforge", "all"])
-    ap.add_argument("--only", default="", help="逗号分隔的测试 id, 只跑指定项目 (自动含基线侧)")
-    ap.add_argument("--cat", default="", help="逗号分隔的类别文件夹名, 只跑指定类别")
-    ap.add_argument("--file", default="",
-                    help="逗号分隔的测试文件, 只跑指定项目 (可省略路径与 .py 后缀)")
-    args = ap.parse_args()
+class Tee:
+    """同时写入多个文本流 (终端 + 结果文件), 带锁以支持双端并行线程输出。"""
 
+    def __init__(self, *streams):
+        self.streams = streams
+        self.lock = threading.Lock()
+
+    def write(self, data):
+        with self.lock:
+            for s in self.streams:
+                try:
+                    s.write(data)
+                except Exception:
+                    pass
+
+    def flush(self):
+        with self.lock:
+            for s in self.streams:
+                try:
+                    s.flush()
+                except Exception:
+                    pass
+
+    def close(self):
+        for s in self.streams[1:]:
+            try:
+                s.close()
+            except Exception:
+                pass
+
+
+def _parallel_phase(loaders, phase, specs):
+    """同一相位内并行启动所有加载器, 各自一次跑完该相位全部测试。"""
+    out = {}
+    threads = []
+
+    def worker(loader):
+        out[loader] = run_phase(loader, phase, specs, quiet=True)
+
+    for loader in loaders:
+        t = threading.Thread(target=worker, args=(loader,), daemon=True)
+        threads.append(t)
+        t.start()
+    for t in threads:
+        t.join()
+    return out
+
+
+def _main(args):
     import specs
 
     loaders = ["fabric", "neoforge"] if args.loader == "all" else [args.loader]
@@ -460,12 +521,17 @@ def main():
     print(f"[select] 修复相位 {len(on_specs)} 项 / 基线相位 {len(off_specs)} 项 "
           f"× {len(loaders)} 个加载器")
 
-    results = {}
-    for loader in loaders:
-        # 先跑原版基线 (暂存, 不在当相位宣布成功), 再跑修复, 最后统一配对判定
-        off_runner = run_phase(loader, "off", off_specs) if off_specs else None
-        on_runner = run_phase(loader, "on", on_specs) if on_specs else None
-        results[loader] = (on_runner, off_runner)
+    # 双端并行: 基线相位同时启动 fabric/neoforge 各一次, 修复相位同理。
+    # 每个客户端启动后一次性跑完该相位全部测试, 从原来的 4 轮启动压缩为 2 轮。
+    if off_specs:
+        off_map = _parallel_phase(loaders, "off", off_specs)
+    else:
+        off_map = {}
+    if on_specs:
+        on_map = _parallel_phase(loaders, "on", on_specs)
+    else:
+        on_map = {}
+    results = {loader: (on_map.get(loader), off_map.get(loader)) for loader in loaders}
 
     all_ok = True
     for loader in loaders:
@@ -481,6 +547,41 @@ def main():
     print("\n" + "=" * 72)
     print("全部配对判定通过。" if all_ok else "存在失败项, 详见上方判定表。")
     return 0 if all_ok else 1
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--loader", default="all", choices=["fabric", "neoforge", "all"])
+    ap.add_argument("--only", default="", help="逗号分隔的测试 id, 只跑指定项目 (自动含基线侧)")
+    ap.add_argument("--cat", default="", help="逗号分隔的类别文件夹名, 只跑指定类别")
+    ap.add_argument("--file", default="",
+                    help="逗号分隔的测试文件, 只跑指定项目 (可省略路径与 .py 后缀)")
+    ap.add_argument("--result", default="",
+                    help="结果文件路径 (默认 auto_test/test_result_<时间戳>.md)")
+    args = ap.parse_args()
+
+    result_path = args.result or os.path.join(
+        fw.HERE, "test_result_" + datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S") + ".md")
+    os.makedirs(os.path.dirname(os.path.abspath(result_path)), exist_ok=True)
+    result_file = open(result_path, "w", encoding="utf-8")
+    original_stdout = sys.stdout
+    sys.stdout = Tee(original_stdout, result_file)
+    try:
+        print(f"# EasyTweak 自动测试结果（{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}）\n")
+        print(f"- 范围参数: loader={args.loader} only={args.only!r} cat={args.cat!r} file={args.file!r}")
+        print(f"- 端口映射: fabric={PORTS['fabric']}, neoforge={PORTS['neoforge']} (双端并行)")
+        print(f"- 游戏参数: 主音量 0 / maxFps 10 / renderDistance 4 / Vulkan\n")
+        print("```text")
+        start = time.time()
+        rc = _main(args)
+        print("```")
+        print(f"\n- 耗时: {(time.time() - start) / 60:.1f} 分钟")
+        print(f"- 退出码: {rc}")
+        return rc
+    finally:
+        sys.stdout = original_stdout
+        result_file.close()
+        print(f"[result] 测试结果已写入 {result_path}")
 
 
 if __name__ == "__main__":

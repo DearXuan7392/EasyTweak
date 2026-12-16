@@ -28,9 +28,11 @@ def spawner_break_spec(sid, expect_drop):
                 {"e": "item_entities",
                  "items": [["spawner", 1]] if expect_drop else [],
                  "forbid": [] if expect_drop else ["spawner"]},
-                {"e": "entities", "type": "experience_orb",
-                 "min": 0 if expect_drop else 1,
-                 "max": 0 if expect_drop else None},
+                # 经验球用服务端 execute if entity 判定: 客户端实体同步在低帧率下可能滞后,
+                # 造成 OFF 基线偶发 0 个而误判 (判定语义不变: ON 无经验球, OFF 至少 1 个)
+                {"e": "cmd_not" if expect_drop else "cmd",
+                 "cmd": "execute if entity @e[type=minecraft:experience_orb] run say XP_ORB",
+                 "contains": "XP_ORB"},
             ]},
         ],
     }
