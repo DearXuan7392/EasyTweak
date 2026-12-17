@@ -115,8 +115,9 @@ FEATURE_OVERRIDES = {
     "better_spawner/test_nearby_limit.py": {"BetterSpawner": {"Max_Nearby": 3}},
     "better_spawner/test_params.py": {"BetterSpawner": {
         "Player_Range": 4, "Max_Nearby": 3, "Min_Delay": 2, "Max_Delay": 3,
-        "Spawner_Range": 2, "Spawner_Count": 2}},
-    "better_spawner/test_water.py": {"BetterSpawner": {"Disable_Fluid_Restriction": True}},
+        "Spawner_Range": 2, "Spawner_Count": 2, "Disable_Light_Restriction": True}},
+    "better_spawner/test_water.py": {"BetterSpawner": {
+        "Disable_Fluid_Restriction": True, "Disable_Light_Restriction": True}},
     # 附魔
     "enchantment/test_anvil.py": {"Enchantment": {"Never_Expensive": True}},
     "enchantment/test_conflict.py": {"Enchantment": {"Disable_Enchantments_Conflict": True}},

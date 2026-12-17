@@ -8,7 +8,7 @@ OFF (负控): 原版火球爆炸破坏方块.
 判定 (tick 80):
   - 火球已爆炸消失 (ALIVE 不出现)
   - 猪受到伤害 (UNDAMAGED 不出现)
-  - ON: 石块完好; OFF: 命中点正下方石块被炸毁 (变空气). 火球威力设为 3:
+  - ON: 石块完好; OFF: 命中点正下方石块被炸毁 (不再是石头). 火球威力设为 3:
     26.1 爆炸逐格扣减方块抗性 ((抗性+0.3)*0.3), 威力 1 的火球无法摧毁石头,
     威力 3 才能稳定炸毁命中点下方石块 (与苦力怕半径相同).
 """
@@ -24,7 +24,9 @@ def spec(sid, expect_intact):
         {"e": "block", "pos": [3, 0, 3], "id": "minecraft:stone"},
         {"e": "block", "pos": [1, 0, 1], "id": "minecraft:stone"},
     ] if expect_intact else [
-        {"e": "block", "pos": [3, 0, 3], "id": "minecraft:air"},
+        # 爆炸可能在命中点残留短暂火焰, 用 "不再是石头" 判定方块确被摧毁,
+        # 避免 fire 占位时把有效基线误判为失败.
+        {"e": "block", "pos": [3, 0, 3], "not_id": "minecraft:stone"},
     ])
     return {
         "id": sid, "title": "恶魂火球爆炸方块破坏与生物伤害",

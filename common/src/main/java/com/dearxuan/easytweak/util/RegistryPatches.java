@@ -39,7 +39,8 @@ public class RegistryPatches {
      */
     public static Map<Identifier, Resource> overrideEnchantments(Map<Identifier, Resource> resources) {
         if (!ConfigManager.get().Enchantment.Disable_Enchantments_Conflict
-                && !ConfigManager.get().Enchantment.Better_Crossbow) {
+                && !ConfigManager.get().Enchantment.Better_Crossbow
+                && !ConfigManager.get().Enchantment.Real_Infinity) {
             return resources;
         }
         resources = ensureMutable(resources);

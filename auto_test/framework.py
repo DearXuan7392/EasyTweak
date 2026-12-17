@@ -573,9 +573,14 @@ class Runner:
             p = self.abs(origin, exp["pos"])
             b = mc.block(*p)
             desc = f"block{exp['pos']}"
-            expected = str(exp["id"])
-            actual = str(b.get("id"))
-            ok = b.get("id") == exp["id"]
+            if "not_id" in exp:
+                expected = "!" + str(exp["not_id"])
+                actual = str(b.get("id"))
+                ok = b.get("id") != exp["not_id"]
+            else:
+                expected = str(exp["id"])
+                actual = str(b.get("id"))
+                ok = b.get("id") == exp["id"]
         elif e == "blocks_in":
             exclude = set(exp.get("exclude") or [])
             include = set(exp.get("include") or [])
