@@ -29,7 +29,7 @@
   "easytweak.GameRule.Disable_Ghast_Spawning_Above_Bedrock": "禁止基岩上层生成恶魂",
   "easytweak.GameRule.Disable_Ghast_Spawning_Above_Bedrock.tooltip": "地狱基岩天花板上方 (y >= 128) 不再生成恶魂",
   "easytweak.GameRule.Disable_Trample": "禁止踩踏耕地",
-  "easytweak.GameRule.Disable_Trample.tooltip": "实体落在耕地上不再将其踩踏为泥土",
+  "easytweak.GameRule.Disable_Trample.tooltip": "实体落在耕地上不再将其踩踏为泥土, 摔落伤害保留",
   "easytweak.GameRule.Drop_Player_Head": "掉落玩家头颅",
   "easytweak.GameRule.Drop_Player_Head.tooltip": "玩家被其他玩家击杀时, 掉落其头颅",
   "easytweak.GameRule.Fast_Budding_Amethyst": "加快紫水晶母岩生长",
@@ -61,7 +61,7 @@
   "easytweak.BetterSpawner.Spawner_Count": "刷怪数量",
   "easytweak.BetterSpawner.Spawner_Count.tooltip": "每次生成的怪物数量",
   "easytweak.BetterSpawner.Disable_Light_Restriction": "取消光照限制",
-  "easytweak.BetterSpawner.Disable_Light_Restriction.tooltip": "刷怪笼生成怪物不再受光照等级限制",
+  "easytweak.BetterSpawner.Disable_Light_Restriction.tooltip": "刷怪笼生成怪物跳过光照等放置条件检查 (白天也可生成)",
   "easytweak.BetterSpawner.Disable_Fluid_Restriction": "取消流体限制",
   "easytweak.BetterSpawner.Disable_Fluid_Restriction.tooltip": "刷怪笼可以在液体中生成怪物",
 

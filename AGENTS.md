@@ -11,7 +11,7 @@ Gradle multi-project, multi-loader layout:
 - `common/` — loader-independent logic, Mixins and shared resources, compiled against NeoForm.
 - `fabric/` / `neoforge/` — thin entrypoints and platform adapters.
 
-Loader modules compile `common` sources directly via the convention plugins in `buildSrc/`. Platform differences are resolved at runtime through the `IPlatformHelper` / `Services` abstraction in `common`. Keep gameplay logic in `common`; touch loader modules only for platform integration. All modules use Mojang official mappings.
+Loader modules compile `common` sources directly via the convention plugins in `buildSrc/`. Platform differences are resolved through per-loader mixin JSON splits and event handlers. Keep gameplay logic in `common`; touch loader modules only for platform integration. All modules use Mojang official mappings.
 
 ## Build
 

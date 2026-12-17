@@ -3,8 +3,10 @@ package com.dearxuan.easytweak.client.gui;
 import com.dearxuan.easytweak.config.ConfigManager;
 import com.dearxuan.easytweak.config.ModConfig;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 import java.lang.reflect.Field;
@@ -13,17 +15,30 @@ import java.util.List;
 
 /**
  * EasyTweak 原生配置界面主页: 分类选择列表.
+ * 分类超出可视区时出现滚动条 (滚轮 / 拖拽), 矮窗口下全部分类仍可访问.
  */
 public class EasyTweakConfigScreen extends Screen {
 
     private static final int WIDGET_HEIGHT = 20;
+    private static final int BUTTON_HEIGHT = 20;
+    private static final int GAP = 2;
+    private static final int LIST_TOP = 40;
 
     private final Screen parent;
     private final List<Field> categories = new ArrayList<>();
+    private final List<ScrollEntry> scrollWidgets = new ArrayList<>();
 
     private int contentWidth;
     private int left;
     private int right;
+    private int viewBottom;
+    private int contentHeight;
+    private int maxScroll;
+    private double scrollAmount;
+    private boolean draggingThumb;
+
+    private record ScrollEntry(AbstractWidget widget, int baseY) {
+    }
 
     public EasyTweakConfigScreen(Screen parent) {
         super(Component.translatable("easytweak.title"));
@@ -44,35 +59,92 @@ public class EasyTweakConfigScreen extends Screen {
         contentWidth = Math.min(300, this.width - 20);
         left = this.width / 2 - contentWidth / 2;
         right = this.width / 2 + contentWidth / 2;
+        viewBottom = this.height - 32;
 
-        int buttonHeight = 20;
-        int gap = 2;
-        int noticeY = 26;
-        int listTop = 40;
+        scrollWidgets.clear();
 
         Button cancelButton = Button.builder(Component.translatable("easytweak.gui.cancel"), button -> this.onClose())
                 .bounds(this.width / 2 - 100, this.height - 26, 200, WIDGET_HEIGHT)
                 .build();
         addRenderableWidget(cancelButton);
-        int bottomLimit = this.height - 32;
 
-        int y = listTop;
+        int y = LIST_TOP;
         for (Field field : categories) {
-            if (y + buttonHeight > bottomLimit) {
-                break;
-            }
             Component label = Component.translatable("easytweak." + field.getName());
-            addRenderableWidget(Button.builder(label, button -> {
+            Button button = Button.builder(label, b -> {
                         try {
                             this.minecraft.setScreen(new ConfigCategoryScreen(this, field));
                         } catch (IllegalAccessException e) {
                             com.dearxuan.easytweak.Constants.LOG.error("Failed to open config category", e);
                         }
                     })
-                    .bounds(left, y, contentWidth, buttonHeight)
-                    .build());
-            y += buttonHeight + gap;
+                    .bounds(left, y, contentWidth, BUTTON_HEIGHT)
+                    .build();
+            scrollWidgets.add(new ScrollEntry(button, y));
+            addWidget(button);
+            y += BUTTON_HEIGHT + GAP;
         }
+        contentHeight = Math.max(0, y - GAP - LIST_TOP);
+        maxScroll = Math.max(0, contentHeight - (viewBottom - LIST_TOP));
+        clampScroll();
+        applyScroll();
+    }
+
+    private void clampScroll() {
+        scrollAmount = Math.clamp(scrollAmount, 0, maxScroll);
+    }
+
+    private void applyScroll() {
+        int offset = (int) Math.round(scrollAmount);
+        for (ScrollEntry entry : scrollWidgets) {
+            int y = entry.baseY() - offset;
+            entry.widget().setY(y);
+            entry.widget().visible = y + entry.widget().getHeight() > LIST_TOP && y < viewBottom;
+        }
+    }
+
+    @Override
+    public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
+        if (maxScroll > 0 && y >= LIST_TOP && y <= viewBottom) {
+            scrollAmount -= scrollY * WIDGET_HEIGHT;
+            clampScroll();
+            applyScroll();
+            return true;
+        }
+        return super.mouseScrolled(x, y, scrollX, scrollY);
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (maxScroll > 0 && event.x() >= right + 4 && event.x() <= right + 10
+                && event.y() >= LIST_TOP && event.y() <= viewBottom) {
+            draggingThumb = true;
+            scrollThumbTo(event.y());
+            return true;
+        }
+        return super.mouseClicked(event, doubleClick);
+    }
+
+    @Override
+    public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        if (draggingThumb) {
+            scrollThumbTo(event.y());
+            return true;
+        }
+        return super.mouseDragged(event, dx, dy);
+    }
+
+    @Override
+    public boolean mouseReleased(MouseButtonEvent event) {
+        draggingThumb = false;
+        return super.mouseReleased(event);
+    }
+
+    private void scrollThumbTo(double y) {
+        double fraction = (y - LIST_TOP) / (double) (viewBottom - LIST_TOP);
+        scrollAmount = fraction * maxScroll;
+        clampScroll();
+        applyScroll();
     }
 
     @Override
@@ -88,6 +160,28 @@ public class EasyTweakConfigScreen extends Screen {
                     Component.translatable("easytweak.gui.notice.local").getString(),
                     left, 26, -1);
         }
+
+        graphics.enableScissor(0, LIST_TOP, this.width, viewBottom);
+        for (ScrollEntry entry : scrollWidgets) {
+            if (entry.widget().visible) {
+                entry.widget().extractRenderState(graphics, mouseX, mouseY, a);
+            }
+        }
+        graphics.disableScissor();
+        drawScrollbar(graphics);
+    }
+
+    private void drawScrollbar(GuiGraphicsExtractor graphics) {
+        if (maxScroll <= 0) {
+            return;
+        }
+        int trackX = right + 4;
+        graphics.fill(trackX, LIST_TOP, trackX + 6, viewBottom, 0xFF151515);
+        int viewHeight = viewBottom - LIST_TOP;
+        int thumbHeight = Math.max(16, viewHeight * viewHeight / contentHeight);
+        double fraction = scrollAmount / maxScroll;
+        int thumbY = LIST_TOP + (int) ((viewHeight - thumbHeight) * fraction);
+        graphics.fill(trackX, thumbY, trackX + 6, thumbY + thumbHeight, draggingThumb ? 0xFFAAAAAA : 0xFF7A7A7A);
     }
 
     @Override

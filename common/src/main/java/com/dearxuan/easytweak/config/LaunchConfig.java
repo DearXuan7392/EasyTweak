@@ -44,6 +44,10 @@ public final class LaunchConfig {
     private static Set<String> startupInvalid = Set.of();
     private static Parsed startupParsed;
 
+    /** isDirty 的 mtime 缓存: 文件未变化时直接返回上次判定, 避免界面每帧读盘解析. */
+    private static long dirtyCacheMtime = Long.MIN_VALUE;
+    private static boolean dirtyCacheResult;
+
     static {
         try {
             indexEntries(new ModConfig());
@@ -112,12 +116,26 @@ public final class LaunchConfig {
     }
 
     /** 当前磁盘配置是否与启动配置不同 (需要重启才能生效). */
-    public static boolean isDirty() {
+    public static synchronized boolean isDirty() {
         initialize();
+        long mtime = configMtime();
+        if (mtime == dirtyCacheMtime) {
+            return dirtyCacheResult;
+        }
         Parsed current = parseFromDisk(false);
-        return !current.values().equals(startupParsed.values())
-                || !current.invalid().equals(startupParsed.invalid())
-                || !current.enabled().equals(startupParsed.enabled());
+        // enabled 由 values 派生, 无需单独比较; invalid 必须保留 (不同原始文本可解析为相同值但异常集合不同)
+        dirtyCacheResult = !current.values().equals(startupParsed.values())
+                || !current.invalid().equals(startupParsed.invalid());
+        dirtyCacheMtime = mtime;
+        return dirtyCacheResult;
+    }
+
+    private static long configMtime() {
+        try {
+            return Files.getLastModifiedTime(CONFIG_FILE).toMillis();
+        } catch (IOException e) {
+            return -1;
+        }
     }
 
     /** 某个配置项在启动时是否解析失败. */
@@ -126,12 +144,9 @@ public final class LaunchConfig {
         return startupInvalid.contains(fullKey);
     }
 
-    /** 当前启动配置中该 mixin 类是否应被注入. */
+    /** 当前启动配置中该 mixin 类是否应被注入. 插件只作用于本模组 mixins.json, 类名必以 MIXIN_ROOT 开头. */
     public static boolean shouldApplyMixin(String mixinClassName) {
         initialize();
-        if (!mixinClassName.startsWith(MIXIN_ROOT)) {
-            return true;
-        }
         String relative = mixinClassName.substring(MIXIN_ROOT.length());
         for (String pkg : startupPackages) {
             if (relative.startsWith(pkg + ".")) {

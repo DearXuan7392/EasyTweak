@@ -56,12 +56,9 @@ tasks.register('universalJar', Zip) {
     destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
-    from({ zipTree(project(':fabric').tasks.named('jar').get().archiveFile) }) {
-        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
-    }
+    from({ zipTree(project(':fabric').tasks.named('jar').get().archiveFile) })
     from({ zipTree(project(':neoforge').tasks.named('jar').get().archiveFile) }) {
         exclude 'META-INF/MANIFEST.MF'
-        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
     }
 }
 
@@ -75,12 +72,9 @@ tasks.register('universalSourcesJar', Zip) {
     destinationDirectory = rootProject.layout.projectDirectory.dir("target/${project.version}+mc${project.minecraft_version}")
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
 
-    from({ zipTree(project(':fabric').tasks.named('sourcesJar').get().archiveFile) }) {
-        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
-    }
+    from({ zipTree(project(':fabric').tasks.named('sourcesJar').get().archiveFile) })
     from({ zipTree(project(':neoforge').tasks.named('sourcesJar').get().archiveFile) }) {
         exclude 'META-INF/MANIFEST.MF'
-        exclude 'META-INF/services/com.dearxuan.easytweak.platform.IPlatformHelper'
     }
 }
 

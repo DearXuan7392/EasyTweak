@@ -69,21 +69,13 @@ public abstract class BaseSpawnerMixin {
     @Unique
     private void easytweak$applyConfig() {
         ModConfig.BetterSpawner cfg = ConfigManager.get().BetterSpawner;
-        if (cfg.Player_Range == 16
-                && cfg.Max_Nearby == 6
-                && cfg.Min_Delay == 200
-                && cfg.Max_Delay == 800
-                && cfg.Spawner_Range == 8
-                && cfg.Spawner_Height == 3
-                && cfg.Spawner_Count == 4) {
-            return;
-        }
         this.requiredPlayerRange = cfg.Player_Range;
         this.maxNearbyEntities = cfg.Max_Nearby;
         this.minSpawnDelay = cfg.Min_Delay;
         this.maxSpawnDelay = cfg.Max_Delay;
         this.spawnCount = cfg.Spawner_Count;
-        this.spawnRange = cfg.Spawner_Range / 2;
+        // 配置为方形边长, 原版字段是半径; 向上取整避免奇数边长被整除截断后不生效
+        this.spawnRange = (cfg.Spawner_Range + 1) / 2;
         // 刷怪高度取奇数, 保持与原版 nextInt(3) - 1 的对称分布一致
         int height = cfg.Spawner_Height;
         if (height % 2 == 0 && height > 0) {

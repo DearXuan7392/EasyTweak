@@ -18,6 +18,9 @@ import org.spongepowered.asm.mixin.injection.At;
  * 替换为 EventHooks.checkSpawnPositionSpawner, 原版调用点不存在,
  * 因此在 EventHooks 调用点整体包装: 按开关跳过对应检查并复刻其余原版判定,
  * 两项均关闭时保持 NeoForge 原行为.
+ *
+ * <p>平台固有限制: 任一开关开启时不再走 EventHooks, NeoForge 的 PositionCheck
+ * 事件不会被触发, 依赖该事件拦截刷怪笼生成的其他模组将失效 (见 FEATURES.md 附注).</p>
  */
 @Mixin(BaseSpawner.class)
 public class BaseSpawnerNeoForgeMixin {

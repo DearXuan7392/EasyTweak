@@ -29,7 +29,7 @@
   "easytweak.GameRule.Disable_Ghast_Spawning_Above_Bedrock": "Disable Ghast Spawning Above Bedrock",
   "easytweak.GameRule.Disable_Ghast_Spawning_Above_Bedrock.tooltip": "Ghasts no longer spawn on the bedrock roof of the Nether (y >= 128)",
   "easytweak.GameRule.Disable_Trample": "Disable Farmland Trampling",
-  "easytweak.GameRule.Disable_Trample.tooltip": "Landing on farmland no longer turns it into dirt",
+  "easytweak.GameRule.Disable_Trample.tooltip": "Landing on farmland no longer turns it into dirt; fall damage is preserved",
   "easytweak.GameRule.Drop_Player_Head": "Drop Player Head",
   "easytweak.GameRule.Drop_Player_Head.tooltip": "A player killed by another player drops their own head",
   "easytweak.GameRule.Fast_Budding_Amethyst": "Fast Budding Amethyst",
@@ -61,7 +61,7 @@
   "easytweak.BetterSpawner.Spawner_Count": "Spawn Count",
   "easytweak.BetterSpawner.Spawner_Count.tooltip": "Number of mobs spawned each time",
   "easytweak.BetterSpawner.Disable_Light_Restriction": "Disable Light Restriction",
-  "easytweak.BetterSpawner.Disable_Light_Restriction.tooltip": "Mobs spawned by spawners ignore light level",
+  "easytweak.BetterSpawner.Disable_Light_Restriction.tooltip": "Spawner spawning skips placement checks such as light level (mobs can spawn in daylight)",
   "easytweak.BetterSpawner.Disable_Fluid_Restriction": "Disable Fluid Restriction",
   "easytweak.BetterSpawner.Disable_Fluid_Restriction.tooltip": "Spawners can spawn mobs inside fluids",
 

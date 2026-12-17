@@ -22,9 +22,6 @@
         "client": [
             "com.dearxuan.easytweak.client.FabricClientEntryPoint"
         ],
-        "server": [
-            "com.dearxuan.easytweak.server.FabricServerEntryPoint"
-        ],
         "modmenu": [
             "com.dearxuan.easytweak.client.ModMenuIntegration"
         ]

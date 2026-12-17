@@ -1,54 +1,31 @@
 package com.dearxuan.easytweak.mixin.gameRule.fastAmethyst;
 
 import com.dearxuan.easytweak.config.ConfigManager;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.Direction;
-import net.minecraft.server.level.ServerLevel;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.block.AmethystClusterBlock;
-import net.minecraft.world.level.block.Block;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import net.minecraft.world.level.block.BuddingAmethystBlock;
-import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.material.Fluids;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Inject;
-import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * 加快紫水晶母岩生长: 跳过原版 1/5 的随机门限, 每个随机刻必定尝试生长一次.
+ * 紫水晶母岩生长速度加倍: 将原版 1/5 的随机门限放宽为 2/5,
+ * 生长逻辑完全保留原版实现.
  */
 @Mixin(BuddingAmethystBlock.class)
 public class BuddingAmethystMixin {
 
-    private static final Direction[] easytweak$DIRECTIONS = Direction.values();
-
-    @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)
-    private void easytweak$fastGrow(BlockState state, ServerLevel level, BlockPos pos, RandomSource random, CallbackInfo ci) {
-        if (!ConfigManager.get().GameRule.Fast_Budding_Amethyst) {
-            return;
+    /** ordinal = 0 仅命中门限处的 nextInt(5), 不影响后续选择生长方向的 nextInt. */
+    @ModifyExpressionValue(
+            method = "randomTick",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/util/RandomSource;nextInt(I)I",
+                    ordinal = 0
+            )
+    )
+    private int easytweak$doubledGate(int original) {
+        if (ConfigManager.get().GameRule.Fast_Budding_Amethyst && original <= 1) {
+            return 0;
         }
-        Direction growDirection = easytweak$DIRECTIONS[random.nextInt(easytweak$DIRECTIONS.length)];
-        BlockPos growPos = pos.relative(growDirection);
-        BlockState relativeState = level.getBlockState(growPos);
-        Block nextStage = null;
-        if (BuddingAmethystBlock.canClusterGrowAtState(relativeState)) {
-            nextStage = Blocks.SMALL_AMETHYST_BUD;
-        } else if (relativeState.is(Blocks.SMALL_AMETHYST_BUD) && relativeState.getValue(AmethystClusterBlock.FACING) == growDirection) {
-            nextStage = Blocks.MEDIUM_AMETHYST_BUD;
-        } else if (relativeState.is(Blocks.MEDIUM_AMETHYST_BUD) && relativeState.getValue(AmethystClusterBlock.FACING) == growDirection) {
-            nextStage = Blocks.LARGE_AMETHYST_BUD;
-        } else if (relativeState.is(Blocks.LARGE_AMETHYST_BUD) && relativeState.getValue(AmethystClusterBlock.FACING) == growDirection) {
-            nextStage = Blocks.AMETHYST_CLUSTER;
-        }
-
-        if (nextStage != null) {
-            BlockState targetState = nextStage.defaultBlockState()
-                    .setValue(AmethystClusterBlock.FACING, growDirection)
-                    .setValue(AmethystClusterBlock.WATERLOGGED, relativeState.getFluidState().is(Fluids.WATER));
-            level.setBlockAndUpdate(growPos, targetState);
-        }
-        ci.cancel();
+        return original;
     }
 }
