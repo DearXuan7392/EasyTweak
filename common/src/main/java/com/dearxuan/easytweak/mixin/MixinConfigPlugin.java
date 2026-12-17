@@ -5,6 +5,11 @@ import org.objectweb.asm.tree.ClassNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.List;
 import java.util.Set;
 
@@ -14,9 +19,21 @@ import java.util.Set;
  */
 public class MixinConfigPlugin implements IMixinConfigPlugin {
 
+    /** 由 Gradle dev-run 注入 -Deasytweak.audit=true 时开启注入审计, release 环境无此属性. */
+    private static final String AUDIT_PROPERTY = "easytweak.audit";
+
+    private boolean audit = false;
+    private Path auditFile;
+
     @Override
     public void onLoad(String mixinPackage) {
         LaunchConfig.initialize();
+        audit = Boolean.getBoolean(AUDIT_PROPERTY);
+        if (audit) {
+            String port = System.getenv("MCTEST_PORT");
+            String suffix = (port == null || port.isEmpty()) ? "default" : port;
+            auditFile = Path.of("config", "easytweak.mixin-audit-" + suffix + ".log");
+        }
     }
 
     @Override
@@ -26,7 +43,15 @@ public class MixinConfigPlugin implements IMixinConfigPlugin {
 
     @Override
     public boolean shouldApplyMixin(String targetClassName, String mixinClassName) {
-        return LaunchConfig.shouldApplyMixin(mixinClassName);
+        boolean apply = LaunchConfig.shouldApplyMixin(mixinClassName);
+        if (audit) {
+            try {
+                Files.writeString(auditFile, (apply ? "APPLY " : "SKIP ") + mixinClassName + "\n",
+                        StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            } catch (IOException ignored) {
+            }
+        }
+        return apply;
     }
 
     @Override

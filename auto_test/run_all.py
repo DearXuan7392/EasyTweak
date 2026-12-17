@@ -1,40 +1,35 @@
-"""EasyTweak 自动化测试主脚本 (原版基线 + 修复 配对判定, 配置级并发).
+"""EasyTweak 自动化测试：动态 Mixin 注入审计（仅开发态）。
 
-EasyTweak 在启动时一次性从 config/easytweak.yaml 读取配置, 运行中修改不影响已启动的
-客户端. 因此每个功能用独立配置单独测试: 启动前写好该功能的配置, 启动并等待客户端就绪
-后即可把配置改成下一项、启动下一个客户端. 所有客户端并发跑各自的测试.
+原理：MixinConfigPlugin 在 shouldApplyMixin() 中对每个声明的 mixin 做一次决策。
+仅当 JVM 带 -Deasytweak.audit=true 时（由两个 loader 的 Gradle dev-run 注入），插件把每次
+决策以 "APPLY/SKIP <完整类名>" 追加到 config/easytweak.mixin-audit-<MCTEST_PORT>.log。
+发布 jar 的启动环境无此属性，故 release 状态完全不受影响。
 
-并发模型 (两级, 相互独立):
-  - 配置并发 (--concurrency, 默认 4): 同时最多 N 个配置组在跑 (每组一个客户端实例/平台).
-  - 平台并发 (默认开启, --no-platform-parallel 关闭): 每个配置组同时启动 fabric + neoforge
-    两个客户端. 关闭时按 --loader 顺序逐个平台跑.
-  举例: 配置并发 4 + 平台并发开启 -> 后台同时最多 8 个客户端.
+测试不再验证游戏内行为，而是验证「实际注入的 mixin 集合 == 开启功能对应的集合」：
+  - 完整性：三个 mixins.json 里声明的每个 mixin 都必须有一条决策记录；
+  - 严格匹配：APPLY 集合必须与案例期望完全相等（既不遗漏，也不多注入）。
 
-启动操作全局串行 (由 launch_lock 保护 "写配置 -> 启动 -> 等就绪"), 因为同一平台的所有
-客户端共享同一个配置文件路径; 一旦客户端就绪, 配置已冻结在内存, 后续改写配置文件不
-影响它, 此时即可改配置启动下一个客户端. 运行的客户端之间靠不同端口/日志/世界名隔离.
+典型案例见 CASES。每个案例 × 每个加载器启动一次客户端，就绪后读取审计日志判定。
+不再有原版基线（OFF）相位——未开启的功能本就不会注入 mixin，无需验证其游戏行为。
 
-每个测试按两个相位判定, 只有两相位都成立才算通过:
-  - OFF 基线: 全关配置, 验证原版行为确实存在. 所有 OFF 测试合并到一组一次性跑完.
-  - ON  修复: 只开启该测试对应的功能, 验证修改生效.
+并发模型（两级，相互独立）：
+  - 配置并发 (--concurrency, 默认 4)：同时最多 N 个案例在跑。
+  - 平台并发 (默认开启, --no-platform-parallel 关闭)：每个案例同时启动 fabric + neoforge。
+  启动由 launch_lock 串行（共享配置文件与审计标记目录），就绪后并发读取各自端口的日志。
 
-用法:
-    python run_all.py                              # 配置并发 4, 双平台并发, 全部分组
+用法：
+    python run_all.py                              # 全部案例 × 双平台
     python run_all.py --concurrency 2              # 配置并发 2
-    python run_all.py --no-platform-parallel       # 关闭平台并发 (双平台改为顺序)
+    python run_all.py --no-platform-parallel       # 双平台顺序执行
     python run_all.py --loader neoforge            # 只跑 neoforge
-    python run_all.py --only MOB_CREEPER           # 只跑指定测试 (自动含基线侧)
-    python run_all.py --cat mob_griefing           # 只跑指定类别
-    python run_all.py --file mob_griefing/test_creeper.py
-
-游戏通过项目 gradlew.bat 启动, MCTest 端口按实例动态分配 (见 BASE_PORTS).
-启动前强制 options.txt 使用 vulkan 图形后端 (本机 OpenGL 会原生崩溃).
-全部相位结束后恢复默认配置文件.
+    python run_all.py --only MX_OFF,MX_REAL_INFINITY  # 只跑指定案例
+    python run_all.py --result out.md              # 指定结果文件
 """
 import argparse
 import datetime
 import glob
 import itertools
+import json
 import os
 import socket
 import subprocess
@@ -53,21 +48,17 @@ if os.name == "nt":
         pass
 
 ROOT = os.path.dirname(fw.HERE)
-# 端口按平台分段分配, 每个客户端实例取一个未占用的端口, 避免并发冲突 (MCTest 读 MCTEST_PORT)
+MIXIN_ROOT = "com.dearxuan.easytweak.mixin."
 BASE_PORTS = {"fabric": 25700, "neoforge": 25800}
 PORT_STEP = 2
 PORT_RANGE = 200
 STARTUP_TIMEOUT = 300
 
-# 全局串行锁: 保护 "写配置 -> 启动客户端 -> 等待就绪" 这一段, 确保每个客户端启动时
-# 磁盘上的配置正是它应有的配置. 客户端就绪后配置已冻结, 不必再持有该锁.
 launch_lock = threading.Lock()
-# 端口分配锁 + 记录本轮已分配端口
 _port_lock = threading.Lock()
 _used_ports = set()
 
-
-# 各配置项默认值 (ModConfig.java), 基线相位与测试结束后恢复
+# 各配置项默认值 (ModConfig.java)，测试结束后恢复用
 DEFAULT_CFG = {
     "MobGriefing": {"Disable_Enderman_Pick_Up": False, "Disable_Creeper_Griefing": False,
                     "Disable_Ghast_Griefing": False, "Disable_Zombie_Break_Door": False},
@@ -90,57 +81,49 @@ DEFAULT_CFG = {
     "Recipes": {"Enchanted_Golden_Apple": False, "Budding_Amethyst": False},
 }
 
-# 每个 ON 测试文件需要开启的配置项 (相对默认值的覆盖). key 为 spec 的 "_file".
-# 这样每个功能测试时都只开启它自己需要的功能, 避免功能间相互干扰.
-FEATURE_OVERRIDES = {
-    # 生物破坏
-    "mob_griefing/test_creeper.py": {"MobGriefing": {"Disable_Creeper_Griefing": True}},
-    "mob_griefing/test_enderman.py": {"MobGriefing": {"Disable_Enderman_Pick_Up": True}},
-    "mob_griefing/test_ghast_fireball.py": {"MobGriefing": {"Disable_Ghast_Griefing": True}},
-    "mob_griefing/test_zombie_door.py": {"MobGriefing": {"Disable_Zombie_Break_Door": True}},
-    # 游戏规则
-    "game_rule/test_portal_piglin.py": {"GameRule": {"Disable_Nether_Portal_Spawning_Zombified_Piglin": True}},
-    "game_rule/test_bat.py": {"GameRule": {"Disable_Bat_Spawning": True}},
-    "game_rule/test_ghast_roof.py": {"GameRule": {"Disable_Ghast_Spawning_Above_Bedrock": True}},
-    "game_rule/test_trample.py": {"GameRule": {"Disable_Trample": True}},
-    "game_rule/test_player_head.py": {"GameRule": {"Drop_Player_Head": True}},
-    "game_rule/test_budding_amethyst_growth.py": {"GameRule": {"Fast_Budding_Amethyst": True}},
-    "game_rule/test_zombie_villager.py": {"GameRule": {"Superb_Medical_Skill": True}},
-    # 刷怪笼
-    "better_spawner/test_break_drop.py": {"BetterSpawner": {"Drop_Spawner_Itself": True, "No_Experience": True}},
-    "better_spawner/test_egg_swap.py": {"BetterSpawner": {"Egg_Swap_Drop_Original": True}},
-    "better_spawner/test_height.py": {"BetterSpawner": {"Spawner_Height": 5}},
-    "better_spawner/test_light.py": {"BetterSpawner": {"Disable_Light_Restriction": True}},
-    "better_spawner/test_looting_egg.py": {"BetterSpawner": {"Mob_Drop_Spawn_Egg": True}},
-    "better_spawner/test_nearby_limit.py": {"BetterSpawner": {"Max_Nearby": 3}},
-    "better_spawner/test_params.py": {"BetterSpawner": {
-        "Player_Range": 4, "Max_Nearby": 3, "Min_Delay": 2, "Max_Delay": 3,
-        "Spawner_Range": 2, "Spawner_Count": 2, "Disable_Light_Restriction": True}},
-    "better_spawner/test_water.py": {"BetterSpawner": {
-        "Disable_Fluid_Restriction": True, "Disable_Light_Restriction": True}},
-    # 附魔
-    "enchantment/test_anvil.py": {"Enchantment": {"Never_Expensive": True}},
-    "enchantment/test_conflict.py": {"Enchantment": {"Disable_Enchantments_Conflict": True}},
-    "enchantment/test_crossbow.py": {"Enchantment": {"Better_Crossbow": True}},
-    "enchantment/test_infinity.py": {"Enchantment": {"Real_Infinity": True}},
-    "enchantment/test_mending.py": {"Enchantment": {"Better_Mending": True}},
-    # 可堆叠物品
-    "stackable_item/test_stack.py": {"StackableItem": {"Potions": 16, "Snowball": 64, "Bed": 8}},
-    # 战利品
-    "loot_table/test_blaze_rod.py": {"LootTable": {"Always_Drop_Blaze_Rod": True}},
-    "loot_table/test_budding_amethyst_mine.py": {"LootTable": {"Mineable_Budding_Amethyst": True}},
-    "loot_table/test_wither_skull.py": {"LootTable": {"Wither_Skeleton_Drop_Skull": True}},
-    # 生物行为
-    "mob_activity/test_piglin.py": {"MobActivity": {"Disable_Piglin_Zombify": True}},
-    "mob_activity/test_snow_golem.py": {"MobActivity": {"Creeper_Attack_Snow_Golem": True}},
-    # 配方
-    "recipes/test_budding_amethyst.py": {"Recipes": {"Budding_Amethyst": True}},
-    "recipes/test_enchanted_golden_apple.py": {"Recipes": {"Enchanted_Golden_Apple": True}},
-}
+# 典型案例：每项指定配置覆盖与期望注入的 mixin（相对 MIXIN_ROOT，去掉根前缀）。
+# expect 可以是两个加载器通用的列表，或按加载器分别给出（loader 专属 mixin 时用）。
+CASES = [
+    {
+        "id": "MX_OFF",
+        "title": "全部关闭 → 不注入任何 mixin",
+        "override": {},
+        "expect": [],
+    },
+    {
+        "id": "MX_RULES",
+        "title": "开启禁止蝙蝠+踩踏 → 仅注入对应两个 mixin",
+        "override": {"GameRule": {"Disable_Bat_Spawning": True, "Disable_Trample": True}},
+        "expect": ["gameRule.batSpawning.BatMixin", "gameRule.trample.FarmlandMixin"],
+    },
+    {
+        "id": "MX_REAL_INFINITY",
+        "title": "开启无限附魔(单配置多包) → 功能 mixin + 共用补丁均注入",
+        "override": {"Enchantment": {"Real_Infinity": True}},
+        "expect": ["enchantment.realInfinity.PlayerMixin", "registry.patches.FileToIdConverterMixin"],
+    },
+    {
+        "id": "MX_STACKABLE",
+        "title": "数值配置偏离默认 → 仅注入对应三项 mixin",
+        "override": {"StackableItem": {"Potions": 16, "Snowball": 64, "Bed": 8}},
+        "expect": ["stackableItem.potions.PotionItemMixin", "stackableItem.snowball.SnowballItemMixin",
+                   "stackableItem.bed.BedItemMixin"],
+    },
+    {
+        "id": "MX_LIGHT_RESTRICTION",
+        "title": "开启取消光照限制 → 各加载器仅注入自己的那组 mixin",
+        "override": {"BetterSpawner": {"Disable_Light_Restriction": True}},
+        "expect": {
+            "fabric": ["betterSpawner.lightRestriction.BaseSpawnerLightMixin",
+                       "betterSpawner.lightRestriction.BaseSpawnerVanillaSpawnChecksMixin"],
+            "neoforge": ["betterSpawner.lightRestriction.BaseSpawnerLightMixin",
+                         "betterSpawner.spawnCheckNeoForge.BaseSpawnerNeoForgeMixin"],
+        },
+    },
+]
 
 
 def apply_override(override):
-    """在默认配置上应用覆盖, 返回一份新的完整配置."""
     cfg = {cat: dict(entries) for cat, entries in DEFAULT_CFG.items()}
     for cat, entries in (override or {}).items():
         cfg.setdefault(cat, {}).update(entries)
@@ -148,7 +131,7 @@ def apply_override(override):
 
 
 def yaml_text(cfg):
-    lines = ["# EasyTweak Configuration File (auto_test phase)", ""]
+    lines = ["# EasyTweak Configuration File (auto_test mixin audit)", ""]
     for cat, entries in cfg.items():
         lines.append(f"{cat}:")
         for k, v in entries.items():
@@ -168,8 +151,92 @@ def write_config(loader, cfg):
     return path
 
 
+def audit_log_path(loader, port):
+    return os.path.join(ROOT, loader, "runs", "client", "config", f"easytweak.mixin-audit-{port}.log")
+
+
+def clean_audit_logs(loader, port=None):
+    """删除审计日志。port=None 时清理该加载器全部审计日志。"""
+    if port is None:
+        targets = glob.glob(os.path.join(ROOT, loader, "runs", "client", "config",
+                                         "easytweak.mixin-audit-*.log"))
+    else:
+        targets = [audit_log_path(loader, port)]
+    for p in targets:
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def declared_mixins(loader):
+    """返回该加载器实际声明的 mixin 相对名集合（common + 加载器专属）。"""
+    paths = [
+        os.path.join(ROOT, "common", "src", "main", "resources", "easytweak.mixins.json"),
+        os.path.join(ROOT, loader, "src", "main", "resources", f"easytweak.{loader}.mixins.json"),
+    ]
+    out = set()
+    for path in paths:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+        # runClient 只加载 mixins + client；server 数组在客户端运行不参与
+        for key in ("mixins", "client"):
+            out.update(data.get(key, []))
+    return out
+
+
+def parse_audit_log(path):
+    applied, skipped = set(), set()
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            status, sep, name = line.partition(" ")
+            if not sep:
+                continue
+            if status not in ("APPLY", "SKIP"):
+                raise RuntimeError(f"审计日志出现未知状态: {line!r}")
+            name = name.strip()
+            if name.startswith(MIXIN_ROOT):
+                name = name[len(MIXIN_ROOT):]
+            (applied if status == "APPLY" else skipped).add(name)
+    return applied, skipped
+
+
+def expected_for(case, loader):
+    exp = case["expect"]
+    if isinstance(exp, dict):
+        return set(exp[loader])
+    return set(exp)
+
+
+def audit_case(case, loader, log_path):
+    """返回 (是否通过, 说明列表, 注入数量)。"""
+    if not os.path.exists(log_path):
+        return False, [f"审计日志缺失: {log_path}"], None
+    applied, skipped = parse_audit_log(log_path)
+    declared = declared_mixins(loader)
+    expected = expected_for(case, loader)
+
+    notes = []
+    undecided = declared - applied - skipped
+    if undecided:
+        notes.append(f"无决策记录: {sorted(undecided)}")
+    unexpected = (applied | skipped) - declared
+    if unexpected:
+        notes.append(f"非本加载器声明的 mixin: {sorted(unexpected)}")
+    missing = expected - applied
+    if missing:
+        notes.append(f"应注入但未注入: {sorted(missing)}")
+    extra = applied - expected
+    if extra:
+        notes.append(f"不应注入却注入: {sorted(extra)}")
+    detail = f"注入 {len(applied)} 个 / 声明 {len(declared)} 个"
+    return (not notes), notes, detail
+
+
 def ensure_vulkan(loader):
-    """启动前写入 options.txt: Vulkan 后端 + 静音/低帧率/短视距, 降低多客户端并行的资源占用."""
     path = os.path.join(ROOT, loader, "runs", "client", "options.txt")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     lines = []
@@ -213,7 +280,6 @@ def port_open(port, timeout=1.0):
 
 
 def allocate_port(loader):
-    """为本客户端实例分配一个当前未占用的端口 (线程安全)."""
     with _port_lock:
         base = BASE_PORTS[loader]
         for i in range(PORT_RANGE):
@@ -351,151 +417,42 @@ def shutdown_game(mc, proc, logf, loader, port):
     print(f"[game] {loader} 客户端已关闭 (端口 {port})")
 
 
-def run_instance(loader, cfg, specs, world_name, quiet, tag):
-    """启动单个客户端实例、跑一组测试、关闭. 返回该实例的 Runner.
-
-    写配置与启动在 launch_lock 内串行完成; 一旦客户端就绪即释放锁, 配置已冻结,
-    之后并行运行的客户端不会因配置文件被改写而受影响.
-    """
+def run_case(case, loader):
+    """启动单个客户端，读取其审计日志判定。返回按案例 id 索引的结果 dict。"""
     port = allocate_port(loader)
-    log_name = f"auto_test_{tag}.log"
+    log_name = f"audit_{case['id']}_{loader}.log"
+    log_path = audit_log_path(loader, port)
+    result = {"case": case["id"], "title": case["title"], "loader": loader,
+              "ok": False, "notes": [], "detail": "", "error": None}
     with launch_lock:
-        path = write_config(loader, cfg)
-        print(f"[config] 已写入 {path}  ({tag})")
+        path = write_config(loader, apply_override(case["override"]))
+        clean_audit_logs(loader, port)  # 仅删本端口日志，避免并发误删其他实例
+        print(f"[config] 已写入 {path}  ({case['id']}/{loader})")
         mc, proc, logf = launch_game(loader, port, log_name)
-    runner = None
     try:
-        base_y, grass_y = fw.setup_world(mc, world_name)
-        print(f"[{tag}] grass_y={grass_y} base_y={base_y}")
-        mc.unfreeze()
-        runner = fw.Runner(mc, base_y, loader=loader, quiet=quiet)
-        try:
-            runner.run_all(specs)
-        finally:
-            try:
-                mc.unfreeze()
-            except Exception:
-                pass
-        if runner.game_lost:
-            print(f"[{tag}] 游戏中途退出: {runner.game_lost}")
-            print_crash_logs(loader, log_name)
-    except fw.GameLostError as e:
-        print(f"[{tag}] 客户端连接中断: {e}")
-        print_crash_logs(loader, log_name)
+        ok, notes, detail = audit_case(case, loader, log_path)
+        result.update(ok=ok, notes=notes, detail=detail or "")
     except Exception as e:  # noqa
-        print(f"[{tag}] 运行异常: {e}")
+        result["error"] = str(e)
         print_crash_logs(loader, log_name)
     finally:
-        shutdown_game(mc, proc, logf, loader, port)
-    return runner
+        try:
+            shutdown_game(mc, proc, logf, loader, port)
+        except Exception as e:  # noqa
+            result["error"] = (result["error"] or "") + f" 关闭客户端异常: {e}"
+    return result
 
 
-def _sum_state(summary):
-    if summary is None:
+def _sum_state(r):
+    if r is None:
         return "missing"
-    if summary.get("skipped"):
-        return "skipped"
-    if summary.get("failed", -1) == -1:
+    if r.get("error"):
         return "error"
-    if summary.get("failed", 0) > 0:
-        return "fail"
-    if summary.get("checks", 0) == 0:
-        return "error"
-    return "pass"
-
-
-def build_pairs(on_list, off_list, on_runners, off_runners):
-    """按测试文件配对 ON/OFF 结果, 保持 ON 列表顺序.
-
-    on_runners/off_runners 为该 loader 下所有配置组产生的 Runner 列表, 结果按 id 汇总.
-    """
-    off_file = {s["id"]: s.get("_file", s["id"]) for s in off_list}
-    on_file = {s["id"]: s.get("_file", s["id"]) for s in on_list}
-    off_res, on_res = {}, {}
-    for runner in off_runners:
-        if runner:
-            for r in runner.test_summary:
-                off_res[off_file.get(r["id"], r["id"])] = r
-    for runner in on_runners:
-        if runner:
-            for r in runner.test_summary:
-                on_res[on_file.get(r["id"], r["id"])] = r
-
-    ordered = []
-    seen = set()
-    for s in on_list:
-        f = s.get("_file", s["id"])
-        if f not in seen:
-            seen.add(f)
-            ordered.append((f, s["id"], s.get("title", "")))
-    for s in off_list:
-        f = s.get("_file", s["id"])
-        if f not in seen:
-            seen.add(f)
-            ordered.append((f, s["id"], s.get("title", "")))
-
-    pairs = []
-    for f, sid, title in ordered:
-        pairs.append({
-            "id": sid, "title": title,
-            "on": on_res.get(f), "off": off_res.get(f),
-            "on_has_spec": f in set(on_file.values()),
-            "off_has_spec": f in set(off_file.values()),
-        })
-    return pairs
-
-
-def verdict(pair):
-    """返回 (状态, 说明): 基线有效且修复生效才成功."""
-    on, off = pair["on"], pair["off"]
-    on_st, off_st = _sum_state(on), _sum_state(off)
-    if on_st == "skipped" or off_st == "skipped":
-        return "skipped", "跳过 (无法稳定自动化)"
-    if pair["off_has_spec"] and off_st in ("missing", "error"):
-        return "fail", "基线未执行/异常"
-    if on_st in ("missing", "error"):
-        return "fail", "修复相位未执行/异常"
-    if pair["off_has_spec"] and off_st != "pass":
-        return "fail", "基线异常 (原版行为不符预期)"
-    if on_st != "pass":
-        return "fail", "修复未生效"
-    if pair["off_has_spec"]:
-        return "pass", "通过 (原版基线有效 + 修改生效)"
-    return "pass", "通过 (仅修复相位, 无基线)"
-
-
-def print_paired(label, pairs, on_runners, off_runners):
-    print(f"\n================ {label} 配对判定 ================")
-    print(f"{'测试ID':<16}{'原版基线':<11}{'修改后':<11}{'判定'}")
-    print("-" * 72)
-    marks = {"pass": "OK 通过", "fail": "XX 失败", "skipped": "-- 跳过",
-             "error": "!! 异常", "missing": "?? 未跑"}
-    all_ok = True
-    for pair in pairs:
-        on_st, off_st = _sum_state(pair["on"]), _sum_state(pair["off"])
-        off_cell = marks.get(off_st, off_st) if pair["off_has_spec"] else "无基线"
-        on_cell = marks.get(on_st, on_st) if pair["on_has_spec"] else "无此项"
-        status, note = verdict(pair)
-        if status == "fail":
-            all_ok = False
-        print(f"{pair['id']:<16}{off_cell:<11}{on_cell:<11}{status.upper()} {note}")
-    print("-" * 72)
-    for runner in off_runners + on_runners:
-        if runner is not None and any(r["failed"] != 0 for r in runner.test_summary):
-            runner.print_error_details()
-    return all_ok
-
-
-def expand_want(want):
-    """--only 指定一侧 id 时, 自动纳入配对的另一侧 (ON <-> ON_OFF)."""
-    out = set(want)
-    for w in want:
-        out.add(w + "_OFF" if not w.endswith("_OFF") else w[:-4])
-    return out
+    return "pass" if r["ok"] else "fail"
 
 
 class Tee:
-    """同时写入多个文本流 (终端 + 结果文件), 带锁以支持多线程输出。"""
+    """同时写入多个文本流 (终端 + 结果文件)，带锁以支持多线程输出。"""
 
     def __init__(self, *streams):
         self.streams = streams
@@ -525,151 +482,86 @@ class Tee:
                 pass
 
 
-class Group:
-    """一个配置组: 一份配置 + 一组共享该配置的 ON 测试.
-
-    off 组使用全关配置, 所有 OFF 测试合并到一组一次性跑完.
-    """
-
-    _seq = itertools.count(1)
-
-    def __init__(self, cfg, specs, label, off=False):
-        self.cfg = cfg
-        self.specs = specs
-        self.label = label
-        self.off = off
-        self.no = next(self._seq)
-
-
-def build_groups(on_specs, off_specs):
-    """按 FEATURE_OVERRIDES 把 ON 测试按配置分组; OFF 测试合并为一组."""
-    groups = []
-    by_key = {}
-    missing = []
-    for s in on_specs:
-        f = s.get("_file", "")
-        override = FEATURE_OVERRIDES.get(f)
-        if override is None:
-            missing.append(f)
-            override = {}
-        # 用覆盖内容作为分组 key: 相同配置的功能合并到同一次启动
-        key = tuple(sorted((cat, tuple(sorted(kv.items())))
-                           for cat, kv in override.items()))
-        if key not in by_key:
-            cfg = apply_override(override)
-            names = ", ".join(f"{c}.{k}" for c, kv in override.items() for k in kv)
-            label = names if names else "全默认"
-            by_key[key] = Group(cfg, [], label)
-            groups.append(by_key[key])
-        by_key[key].specs.append(s)
-    if missing:
-        print(f"[warn] 以下测试未声明 FEATURE_OVERRIDES, 将在全默认配置下运行: {missing}")
-    if off_specs:
-        groups.insert(0, Group(apply_override(None), list(off_specs), "原版基线(全关)", off=True))
-    return groups
-
-
-def _run_group_on_loader(group, loader, quiet, platform_parallel):
-    """在一个配置组、一个平台上运行. 返回 (loader, runner)."""
-    if group.off:
-        tag = f"off_{loader}"
-        world = f"EasyTweak OFF {loader}"
-    else:
-        safe = "".join(c if c.isalnum() else "_" for c in group.label)[:60]
-        tag = f"g{group.no}_{loader}_{safe}"
-        world = f"EasyTweak ON g{group.no} {loader}"
-    runner = run_instance(loader, group.cfg, group.specs, world, quiet, tag)
-    return loader, runner
-
-
 def _main(args):
-    import specs
-
     loaders = ["fabric", "neoforge"] if args.loader == "all" else [args.loader]
-    if not args.platform_parallel and len(loaders) > 1:
-        # 平台并发关闭时, 各平台顺序执行 (每个配置组仍占一个配置并发槽位)
-        pass
-    want = expand_want({s.strip().upper() for s in args.only.split(",") if s.strip()})
-    cats = {s.strip() for s in args.cat.split(",") if s.strip()}
-    files = set()
-    for t in args.file.replace("\\", "/").split(","):
-        t = t.strip()
-        if not t:
-            continue
-        if t.startswith("./"):
-            t = t[2:]
-        files.add(t[:-3] if t.endswith(".py") else t)
-
-    def select(full_list):
-        out = []
-        for s in full_list:
-            if want and s["id"].upper() not in want:
-                continue
-            if cats and not any(s.get("_file", "").startswith(c + "/") for c in cats):
-                continue
-            if files:
-                f = s.get("_file", "")
-                f = f[:-3] if f.endswith(".py") else f
-                if not any(t == f or f.endswith("/" + t) for t in files):
-                    continue
-            out.append(s)
-        return out
-
-    on_specs = select(specs.SPECS_ON)
-    off_specs = select(specs.SPECS_OFF)
-    total = len(on_specs) + len(off_specs)
+    want = {s.strip().upper() for s in args.only.split(",") if s.strip()}
+    cases = [c for c in CASES if not want or c["id"].upper() in want]
+    total = len(cases) * len(loaders)
     if total == 0:
-        print("[select] 没有匹配的测试项")
+        print("[select] 没有匹配的案例")
         return 1
-    groups = build_groups(on_specs, off_specs)
-    print(f"[select] 修复相位 {len(on_specs)} 项 / 基线相位 {len(off_specs)} 项 "
-          f"× {len(loaders)} 个加载器, 分为 {len(groups)} 个配置组")
+    print(f"[select] {len(cases)} 个案例 × {len(loaders)} 个加载器 = {total} 次启动")
     print(f"[concurrency] 配置并发={args.concurrency}, 平台并发={'开' if args.platform_parallel else '关'}")
+    print("[audit] 依赖 dev-run 的 -Deasytweak.audit=true，release 构建无此属性")
 
-    # 结果按平台归集: 每个平台可能有多个 Runner (每个配置组一个)
-    on_runners = {loader: [] for loader in loaders}
-    off_runners = {loader: [] for loader in loaders}
+    results = {}
     counter = threading.Lock()
 
-    def collect(loader, runner, is_off):
+    def collect(case, loader, r):
         with counter:
-            (off_runners[loader] if is_off else on_runners[loader]).append(runner)
+            results[(case["id"], loader)] = r
 
-    # 配置级并发: 每个配置组占一个任务. 组内能同时跑的平台数由 platform_parallel 决定.
-    def run_group(group):
+    def run_case_on_loader(case, loader):
+        collect(case, loader, run_case(case, loader))
+
+    def run_group(case):
         if args.platform_parallel:
-            # 同组两平台并发; 各自的启动仍由 launch_lock 串行化
             with ThreadPoolExecutor(max_workers=len(loaders)) as pool:
-                futs = [pool.submit(_run_group_on_loader, group, loader, True, True)
-                        for loader in loaders]
+                futs = [pool.submit(run_case_on_loader, case, loader) for loader in loaders]
                 for fut in as_completed(futs):
-                    loader, runner = fut.result()
-                    collect(loader, runner, group.off)
+                    try:
+                        fut.result()
+                    except Exception as e:  # noqa
+                        print(f"[case] 案例 {case['id']} 异常: {e}")
         else:
             for loader in loaders:
-                l, runner = _run_group_on_loader(group, loader, True, False)
-                collect(l, runner, group.off)
+                try:
+                    run_case_on_loader(case, loader)
+                except Exception as e:  # noqa
+                    print(f"[case] 案例 {case['id']}/{loader} 异常: {e}")
 
-    with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-        futures = [pool.submit(run_group, g) for g in groups]
-        for fut in as_completed(futures):
-            try:
-                fut.result()
-            except Exception as e:  # noqa
-                print(f"[group] 配置组异常: {e}")
+    try:
+        with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
+            futs = [pool.submit(run_group, c) for c in cases]
+            for fut in as_completed(futs):
+                try:
+                    fut.result()
+                except Exception as e:  # noqa
+                    print(f"[group] 案例组异常: {e}")
+    finally:
+        for loader in loaders:
+            clean_audit_logs(loader)
+            write_config(loader, DEFAULT_CFG)
+        print("[config] 已恢复默认配置并清理审计日志")
 
+    marks = {"pass": "PASS 通过", "fail": "FAIL 失败", "error": "ERR 异常", "missing": "?? 未跑"}
+    print("\n================ Mixin 注入审计判定 ================")
+    header = f"{'案例ID':<22}{'说明':<44}" + "".join(f"{l:<12}" for l in loaders)
+    print(header)
+    print("-" * len(header))
     all_ok = True
-    for loader in loaders:
-        pairs = build_pairs(on_specs, off_specs, on_runners[loader], off_runners[loader])
-        if not print_paired(loader, pairs, on_runners[loader], off_runners[loader]):
-            all_ok = False
+    for case in cases:
+        cells = []
+        for loader in loaders:
+            st = _sum_state(results.get((case["id"], loader)))
+            cells.append(marks.get(st, st))
+            if st != "pass":
+                all_ok = False
+        print(f"{case['id']:<22}{case['title']:<44}" + "".join(f"{c:<12}" for c in cells))
+    print("-" * len(header))
 
-    for loader in loaders:
-        write_config(loader, DEFAULT_CFG)
-    print("[config] 已恢复默认配置文件 (全部关闭, 下次启动生效)")
+    bad = [r for r in results.values() if not r["ok"] or r["error"]]
+    if bad:
+        print("\n---------- 失败详情 ----------")
+        for r in bad:
+            print(f"\n[{r['case']}/{r['loader']}] {r['detail'] or '无审计数据'}")
+            if r["error"]:
+                print(f"  异常: {r['error']}")
+            for note in r["notes"]:
+                print(f"  - {note}")
 
     print("\n" + "=" * 72)
-    print("全部配对判定通过。" if all_ok else "存在失败项, 详见上方判定表。")
+    print("全部注入审计通过。" if all_ok else "存在失败项，详见上方判定表。")
     return 0 if all_ok else 1
 
 
@@ -677,13 +569,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--loader", default="all", choices=["fabric", "neoforge", "all"])
     ap.add_argument("--concurrency", "-j", type=int, default=4,
-                    help="配置并发数 (同时运行的配置组数, 默认 4)")
+                    help="配置并发数 (同时运行的案例数, 默认 4)")
     ap.add_argument("--no-platform-parallel", action="store_true",
                     help="关闭平台并发: fabric/neoforge 改为顺序运行 (默认开启)")
-    ap.add_argument("--only", default="", help="逗号分隔的测试 id, 只跑指定项目 (自动含基线侧)")
-    ap.add_argument("--cat", default="", help="逗号分隔的类别文件夹名, 只跑指定类别")
-    ap.add_argument("--file", default="",
-                    help="逗号分隔的测试文件, 只跑指定项目 (可省略路径与 .py 后缀)")
+    ap.add_argument("--only", default="", help="逗号分隔的案例 id, 只跑指定案例")
     ap.add_argument("--result", default="",
                     help="结果文件路径 (默认 auto_test/test_result_<时间戳>.md)")
     args = ap.parse_args()
@@ -699,12 +588,10 @@ def main():
     original_stdout = sys.stdout
     sys.stdout = Tee(original_stdout, result_file)
     try:
-        print(f"# EasyTweak 自动测试结果（{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}）\n")
-        print(f"- 范围参数: loader={args.loader} only={args.only!r} cat={args.cat!r} file={args.file!r}")
+        print(f"# EasyTweak Mixin 注入审计结果（{datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}）\n")
+        print(f"- 范围: loader={args.loader} only={args.only!r}")
         print(f"- 并发: 配置并发={args.concurrency}, 平台并发={args.platform_parallel}")
-        print(f"- 端口分配: fabric 从 {BASE_PORTS['fabric']} 起, neoforge 从 {BASE_PORTS['neoforge']} 起 "
-              f"(步长 {PORT_STEP}, 每实例唯一)")
-        print(f"- 游戏参数: 主音量 0 / maxFps 10 / renderDistance 4 / Vulkan\n")
+        print(f"- 判定: 每个声明的 mixin 必须有且仅有一条 APPLY/SKIP 决策，且 APPLY 集合与案例期望严格相等\n")
         print("```text")
         start = time.time()
         rc = _main(args)

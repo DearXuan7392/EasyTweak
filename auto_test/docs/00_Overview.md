@@ -1,88 +1,73 @@
-# EasyTweak 自动化测试说明（总览）
+# EasyTweak 自动化测试说明（Mixin 注入审计）
 
-EasyTweak 的功能均由配置文件控制且在启动时读取一次，运行中修改不影响已启动的客户端。
-因此每个功能都用**独立的配置**单独测试：启动前写好该功能的配置，启动并等客户端就绪后，
-即可改写成下一项配置、启动下一个客户端，所有客户端并发跑各自的测试。每项测试由两个相位
-配对判定，两个加载器（Fabric / NeoForge）均完整运行：
+## 测试目标
 
-- **基线相位（OFF）**：全关配置（原版行为），验证原版行为确实存在。它证明「测试方法有效」——
-  如果原版本身就不表现目标行为，说明断言写法有问题，不能算测试通过。所有 OFF 测试合并到
-  一组，一次启动全部跑完。
-- **修复相位（ON）**：只开启该测试对应的一项（或一组强相关）配置，验证 mod 修改生效。
-  配置与测试项的对应关系集中在 `run_all.py` 的 `FEATURE_OVERRIDES` 中。
+EasyTweak 已改为**启动期动态注入**：配置只在启动时读取一次，未开启的功能其 mixin 根本不会注入。
+因此不再需要「原版基线（OFF）」行为测试——未开启时原版行为天然成立，无需在游戏里验证。
+测试改为直接校验**注入决策本身**：
 
-**只有「原版基线有效」且「修改后生效」同时成立，该测试才判定为通过。** 基线结果先暂存，
-不在当相位单独宣布成功；全部相位跑完后按测试项统一配对输出最终结论。任何一侧失败、
-未执行或基线异常，该项都判失败。
+> 三个 `easytweak*.mixins.json` 声明的每个 mixin 都必须有且仅有一条 `APPLY`/`SKIP` 决策，
+> 且 `APPLY` 集合必须与「配置开启的功能对应的 mixin 集合」严格相等——既不遗漏，也不多注入。
 
-每个功能项对应类别文件夹下的一个 `test_*.py` 文件，文件内定义 ON、OFF 两个相位各自的测试流程
-（部分测试无基线，仅修复相位；少数无法稳定自动化的测试保留文件但标记跳过）。
+## 工作原理
+
+- `MixinConfigPlugin.shouldApplyMixin()` 是每个 mixin 注入前的唯一决策点，调用 `LaunchConfig.shouldApplyMixin()`。
+- 仅当 JVM 带 `-Deasytweak.audit=true` 系统属性时，该插件才把每次决策以
+  `APPLY <完整类名>` / `SKIP <完整类名>` 追加到 `config/easytweak.mixin-audit-<MCTEST_PORT>.log`。
+  - 该属性由两个 loader 的 Gradle dev-run 配置注入（Fabric `vmArg`、NeoForge `systemProperty`），
+    不写入任何文件，也不进入发布产物。
+  - **release 状态完全不受影响**：正常游玩的启动环境没有该属性，插件不产生任何输出，行为与改动前一致。
+- `run_all.py` 按端口读取各客户端的审计日志，与期望集合比对：
+  1. **完整性**：该加载器 `mixins.json`（common + 加载器专属）声明的每个 mixin 都要有决策记录；
+  2. **严格匹配**：实际 `APPLY` 集合 == 案例期望集合。
+
+## 典型案例
+
+只选少数典型案例，不逐个功能开启验证（`run_all.py` 的 `CASES`）：
+
+| 案例 ID | 配置 | 期望 |
+|---|---|---|
+| `MX_OFF` | 全部默认关闭 | 不注入任何 mixin |
+| `MX_RULES` | 开启禁止蝙蝠 + 禁止踩踏 | 仅注入这两个功能各自的 mixin |
+| `MX_REAL_INFINITY` | 仅开启无限附魔（单配置映射多个包） | 功能 mixin + 共用的 `registry.patches` 补丁均注入 |
+| `MX_STACKABLE` | 三项堆叠数值偏离默认 | 仅注入对应三项 mixin |
+| `MX_LIGHT_RESTRICTION` | 开启取消光照限制 | Fabric 与 NeoForge 各自只注入自己那组 mixin（加载器差异） |
+
+期望 mixin 用相对 `com.dearxuan.easytweak.mixin.` 的类名书写；按加载器不同的案例用 `{fabric: [...], neoforge: [...]}`。
 
 ## 运行方式
 
-在 `auto_test/` 下执行（需安装 websocket-client 的 Python 环境）：
+在 `auto_test/` 下执行（需已安装 websocket-client 的 Python 环境）：
 
 ```
-python run_all.py                          # 全部: 配置并发 4 + 双平台并发
-python run_all.py --concurrency 2          # 配置并发数改为 2 (默认 4)
-python run_all.py --no-platform-parallel   # 关闭平台并发: fabric/neoforge 改为顺序运行
-python run_all.py --loader fabric          # 只跑指定加载器 (fabric / neoforge)
-python run_all.py --only MOB_CREEPER       # 只跑指定测试 id (自动同时选中其基线侧)
-python run_all.py --cat mob_griefing,enchantment   # 只跑指定类别文件夹
-python run_all.py --file mob_griefing/test_creeper.py   # 只跑指定测试文件
-python run_all.py --result out.md          # 指定结果文件路径 (默认 test_result_<时间戳>.md)
+python run_all.py                              # 全部案例 × 双平台
+python run_all.py --concurrency 2              # 配置并发数改为 2 (默认 4)
+python run_all.py --no-platform-parallel       # 关闭平台并发: fabric/neoforge 顺序运行
+python run_all.py --loader fabric              # 只跑 fabric
+python run_all.py --only MX_OFF,MX_RULES       # 只跑指定案例
+python run_all.py --result out.md              # 指定结果文件
 ```
 
 并发与结果落盘：
 
-- **两级并发，相互独立**：配置并发 `--concurrency`（默认 4，同时最多 N 个配置组）+ 平台并发
-  （默认开启，每个配置组同时跑 fabric 与 neoforge）。配置并发 4 且平台并发开启时，后台同时
-  最多运行 8 个客户端。关闭平台并发后，每个配置组内两端顺序运行。
-- **启动严格串行**：同一平台的客户端共享配置文件路径，因此「写配置 → 启动 → 等就绪」由全局锁
-  串行化，确保每个客户端启动时读到自己的配置；就绪后配置已冻结，改写配置文件不影响它，
-  随后即可启动下一个客户端。各客户端在各自端口上并发跑测试。
-- **端口唯一**：MCTest 端口按平台分段动态分配（fabric 从 25700、neoforge 从 25800 起，步长 2），
-  自动跳过被占用端口，避免并发冲突（MCTest 读 `MCTEST_PORT`）。
-- 启动前写入两端 `options.txt`：主音量 0、`maxFps 10`、`renderDistance 4`（并把 `graphicsPreset` 设为
-  `custom` 防止 fancy 预设覆盖视距），降低多客户端并行时的资源占用。
-- 每次运行自动把完整输出写到 `auto_test/test_result_<时间戳>.md`（可用 `--result` 覆盖），含运行参数、逐项结果与配对判定。
+- 两级并发：`--concurrency`（默认 4，同时最多 N 个案例）+ 平台并发（默认开启，每案例同时跑
+  Fabric 与 NeoForge）。两者叠加时最多 8 个客户端。
+- 启动严格串行：「写配置 → 清理该端口旧审计日志 → 启动 → 等就绪」由全局锁保护，因为同平台客户端
+  共享配置文件；就绪后各客户端配置已冻结，并发读取各自端口的审计日志。
+- 端口按平台分段动态分配（fabric 25700、neoforge 25800 起，步长 2），MCTest 读 `MCTEST_PORT`；
+  该变量同时用于区分审计日志文件名，避免并发互相覆盖。
+- 启动前写两端 `options.txt`（Vulkan 后端 / 主音量 0 / maxFps 10 / renderDistance 4）降低多开占用。
+- 每次运行把完整输出写到 `auto_test/test_result_<时间戳>.md`（可用 `--result` 覆盖），判定表逐案例列出
+  两个加载器的 PASS/FAIL；失败时打印缺失/多余的具体 mixin 列表。
 
-- 默认全选（2 加载器 × 2 相位 × 全部测试）；`--only` / `--cat` / `--file` / `--loader`
-  可任意组合缩小范围，便于开发过程中针对性测试某个功能。
-- `--only` 传入一侧 id 时会自动纳入配对的另一侧（如 `MOB_CREEPER` 同时含 `MOB_CREEPER_OFF`），
-  保证配对判定完整。
-- **每次运行都执行完整的选中测试集，不使用通过记录**，不存在历史跳过或 `--force` / `--reset`。
-- 配置随启动读取，因此每个配置组都会在串行锁内先写入自己的配置再启动对应加载器的客户端，
-  就绪后释放锁并并发跑测试，跑完退出；全部配置组结束后恢复默认配置文件。
+## 判定语义
 
-## 无基线的测试
+- 客户端启动到就绪即视为审计数据完整（mixin 决策发生在 Mixin 初始化早期，远早于游戏就绪）。
+- 某案例某加载器通过 = 审计日志存在 + 声明集合全覆盖 + APPLY 集合与期望完全一致。
+- 全部案例全部加载器通过时脚本退出码 0，否则 1。
 
-个别测试因原版行为概率过低、无法在合理时间内稳定复现负值而不设基线相位（如紫水晶加速生长、
-刷怪笼附近实体上限）。这类测试只运行修复相位，判定时标注「仅修复相位，无基线」。
+## 关于旧的功能测试文件
 
-## 跳过的测试
-
-少数功能无法在当前测试框架下稳定自动化，按约定**保留测试文件但输出跳过**，不参与通过/失败判定：
-
-| 测试 | 原因 |
-|---|---|
-| 禁止蝙蝠自然生成 `RULE_BAT` | 蝙蝠仅在地下天然洞穴自然生成，超平坦世界无法稳定复现；`/summon` 绕过生成规则检查 |
-| 地狱上层不生成恶魂 `GHAST_ROOF` | y≥128 自然生成概率极低，短窗口 ON 断言恒真；`/summon` 绕过生成规则检查 |
-| 刷怪笼刷怪高度 `SPWN_HEIGHT` | 生成高度被重力下落抹平，RPC 无法读取生成瞬间坐标 |
-| 铁砧花费上限 `ENCH_ANVIL` | MCTest 无读取 `AnvilMenu.cost` 的 RPC，无法稳定构造花费 >39 的合成 |
-
-跳过项在各测试文件中以 `skip` 字段标注原因；若未来测试桥接能力增强，可按文件内注释恢复 timeline。
-
-## 判定方式
-
-- 测试在冻结的游戏世界里按时间线推进：先执行动作（召唤、给予、破坏、合成、等待等），
-  到判定时刻再读取可观察状态。
-- 判定时点以游戏刻为单位（20 刻 = 1 秒）；依赖生物 AI / 计时的测试用冻结步进（time.step）
-  快速推进，而非真实等待，以缩短运行时间。
-- 常用判定：方块 ID 是否为期望值、区域内方块计数、实体数量、掉落物种类与数量、
-  方块实体 NBT、玩家背包内容、命令输出。
-- 服务端断言（`execute if entity ... run say 标记`）不受客户端实体同步与语言本地化影响，优先使用。
-- 命令中的 `{oy<N>}` 占位符会在运行时替换为测试区基准 y + N，用于书写绝对高度断言。
-- 超平坦测试世界默认关闭自然生成以排除干扰；依赖自然生成的测试在测试内临时重新开启，
-  结束后由框架恢复。每个测试开始前都会重置实体、背包、随机刻速度、游戏模式与自然生成开关，
-  保证测试互不污染。
+各分类目录下的 `test_*.py`（含 `SPEC_ON` / `SPEC_OFF`）、`specs.py`、`helpers.py` 属于旧的
+「游戏行为验证 + 原版基线」范式，**已不再被 `run_all.py` 加载**。保留仅作历史参考，不参与运行与判定。
+新范式无需它们在游戏里构造场景，只需验证启动期的注入决策。

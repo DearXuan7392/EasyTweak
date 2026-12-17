@@ -28,6 +28,8 @@ loom {
             runDir('runs/client')
             // MC 26.x 原生库需要更大的栈保护页, 缺失时 jvm.dll 偶发 0xC0000005 (参考 PrismLauncher #6072)
             vmArg "-XX:StackShadowPages=32"
+            // 仅 dev-run 注入 mixin 注入审计开关, 发布 jar 的启动环境无此属性
+            vmArg "-Deasytweak.audit=true"
         }
         server {
             server()
@@ -36,6 +38,7 @@ loom {
             runDir('runs/server')
             // MC 26.x 原生库需要更大的栈保护页, 缺失时 jvm.dll 偶发 0xC0000005 (参考 PrismLauncher #6072)
             vmArg "-XX:StackShadowPages=32"
+            vmArg "-Deasytweak.audit=true"
         }
     }
 }

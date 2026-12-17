@@ -26,6 +26,8 @@ neoForge {
     runs {
         configureEach {
             systemProperty('neoforge.enabledGameTestNamespaces', mod_id)
+            // 仅 dev-run 注入 mixin 注入审计开关, 发布 jar 的启动环境无此属性
+            systemProperty('easytweak.audit', 'true')
             ideName = "NeoForge ${it.name.capitalize()} (${project.path})" // 统一运行配置名称与 fabric 一致
         }
         client {
