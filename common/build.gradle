@@ -14,6 +14,8 @@ neoForge {
 
 dependencies {
     compileOnly group: 'org.spongepowered', name: 'mixin', version: '0.8.5'
+    // IMixinConfigPlugin 的 preApply/postApply 签名需要 ASM 的 ClassNode
+    compileOnly group: 'org.ow2.asm', name: 'asm-tree', version: '9.11'
     // fabric 和 neoforge 都捆绑了 mixinextras, 因此在 common 中使用是安全的
     compileOnly group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'
     annotationProcessor group: 'io.github.llamalad7', name: 'mixinextras-common', version: '0.3.5'

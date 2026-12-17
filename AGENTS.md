@@ -22,8 +22,10 @@ Loader modules compile `common` sources directly via the convention plugins in `
 
 `auto_test/` is a Python suite driving the dev client through the MCTest websocket API; design docs live in `auto_test/docs/`.
 
-- Run `python run_all.py` from within `auto_test/`, not the repo root. Both loaders are covered; scope flags narrow the run.
-- Each test has an OFF vanilla-baseline phase and an ON fixed phase, and passes only when both hold. Config is read at startup, so each phase restarts the client. Tests are declarative `test_*.py` specs; the engine freezes the world and steps ticks to verify state.
+- Run from within `auto_test/`, not the repo root: `python run_all.py`. Tests are declarative `test_*.py` specs; the engine freezes the world and steps ticks to verify state.
+- Config is read once at startup, so tests are grouped by the config each needs: each feature test enables only its own option; all vanilla-baseline (OFF) specs share one all-off group. Each group launches clients once and runs its specs together. A group passes only when both its OFF baseline and ON check hold.
+- Config groups run in parallel (`--concurrency N` / `-j N`, default 4). Platform parallelism is on by default (each group launches Fabric + NeoForge together; `--no-platform-parallel` disables). Launches are serialized under a global lock (write config → start → ready), since clients share the config file; tests then run concurrently. Ports are allocated per client to avoid conflicts. Default: 4 configs × 2 loaders = 8 clients.
+- Scope flags: `--loader fabric|neoforge|all`, `--only <id,id>`, `--cat <name,name>`, `--file <path>`, `--result <out.md>`.
 
 ## Config
 

@@ -4,7 +4,7 @@ There some optional features.
 
 **Only server needs to install**
 
-**Restart when you modify configuration file: ``easytweak.yml``**
+**Restart the game after modifying ``config/easytweak.yaml`` (or saving in the in-game config GUI) — changes only take effect at startup. A malformed entry is logged, disabled by default, and shown as INVALID in the GUI; restore that entry to default to clear it.**
 
 > If you need any other features, please contact me. Only server-side.
 
@@ -39,8 +39,14 @@ GameRule:
 #     5. There is a chance for mobs to drop their spawn egg when player kill him. The initial chance is 1%. 
 #        "Looting" enchantment can increase the chance to 5%, 10%, 15%. (5% × level);
 BetterSpawner:
-  # Only when this item is set to true, will the other modifications take effect
-  Enable: false
+  # Broken spawners drop the spawner block itself
+  Drop_Spawner_Itself: false
+  # Breaking a spawner no longer drops experience
+  No_Experience: false
+  # Mobs killed by players have a chance to drop their spawn egg
+  Mob_Drop_Spawn_Egg: false
+  # Using a spawn egg on a spawner ejects the original spawn egg
+  Egg_Swap_Drop_Original: false
   # Only players entry the range can the spawner working
   Player_Range: 16
   # If the number of mobs exceeds the limit, spawner will stop working

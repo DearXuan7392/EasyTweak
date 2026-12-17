@@ -17,25 +17,21 @@ import org.yaml.snakeyaml.representer.Representer;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.lang.reflect.Field;
-import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * 配置管理: YAML 配置文件 config/easytweak.yaml.
- *
- * <p>配置类为嵌套结构, 一级字段为分类, 分类内字段为具体配置项.
- * 保存时按语言文件为每个配置项生成注释; 数值项写入允许范围.</p>
+ * 配置访问入口. 运行时功能读取 {@link #get()} 返回的启动冻结快照, 与 Mixin 注入决策一致.
+ * 界面编辑使用 {@link #loadEditable()} 的副本, 保存后才写入磁盘, 修改需重启才会生效.
  */
 public class ConfigManager {
 
     private static final Path CONFIG_FILE = Path.of("config", Constants.MOD_ID + ".yaml");
     private static final Map<String, String> EN_US_FALLBACK_MAP = new HashMap<>();
-
-    private static ModConfig instance;
 
     static {
         // 读取 Jar 内置的 assets/easytweak/lang/en_us.json 作为底层兜底 (专用服务端没有客户端 I18n)
@@ -49,14 +45,24 @@ public class ConfigManager {
         }
     }
 
-    /**
-     * 获取配置实例, 首次访问时从磁盘加载 (不存在则写入默认配置).
-     */
-    public static synchronized ModConfig get() {
-        if (instance == null) {
-            instance = load();
-        }
-        return instance;
+    /** 启动时的配置快照, 游戏运行期间保持不变. */
+    public static ModConfig get() {
+        return LaunchConfig.getStartupConfig();
+    }
+
+    /** 供界面编辑的可变副本. */
+    public static ModConfig loadEditable() {
+        return LaunchConfig.loadEditable();
+    }
+
+    /** 当前磁盘配置是否与启动快照不同. */
+    public static boolean isDirty() {
+        return LaunchConfig.isDirty();
+    }
+
+    /** 启动时解析失败的配置项 (全限定名 "分类.字段"). */
+    public static Set<String> getInvalidKeys() {
+        return LaunchConfig.getInvalidKeys();
     }
 
     public static String getTranslationWithFallback(String key) {
@@ -182,9 +188,7 @@ public class ConfigManager {
                 || type == double.class || type == Double.class;
     }
 
-    /**
-     * 保存配置到磁盘.
-     */
+    /** 保存配置到磁盘. */
     public static void save(ModConfig config) {
         try {
             Files.createDirectories(CONFIG_FILE.getParent());
@@ -192,117 +196,6 @@ public class ConfigManager {
             Files.writeString(CONFIG_FILE, content, StandardCharsets.UTF_8);
         } catch (Exception e) {
             Constants.LOG.error("Failed to save config", e);
-        }
-    }
-
-    /**
-     * 读取配置; 文件不存在时创建默认配置文件. 检测到缺失的配置项时补写回磁盘.
-     */
-    public static ModConfig load() {
-        if (!Files.exists(CONFIG_FILE)) {
-            ModConfig defaultConfig = new ModConfig();
-            save(defaultConfig);
-            return defaultConfig;
-        }
-
-        boolean hasMissingKeys = false;
-        ModConfig result = new ModConfig();
-
-        try {
-            // 1. 以原生 Map 读取, 检查是否有缺失的配置项
-            try (InputStream input = Files.newInputStream(CONFIG_FILE)) {
-                Map<?, ?> rawMap = new Yaml().load(input);
-                if (rawMap == null) {
-                    hasMissingKeys = true;
-                } else {
-                    for (Field categoryField : ModConfig.class.getDeclaredFields()) {
-                        if (isConfigCategory(categoryField)) {
-                            Object rawCategory = rawMap.get(categoryField.getName());
-                            if (!(rawCategory instanceof Map<?, ?> categoryMap)) {
-                                hasMissingKeys = true;
-                                break;
-                            }
-                            for (Field field : categoryField.getType().getDeclaredFields()) {
-                                if (isConfigEntry(field) && !categoryMap.containsKey(field.getName())) {
-                                    hasMissingKeys = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (hasMissingKeys) {
-                            break;
-                        }
-                    }
-                }
-            }
-
-            // 2. 反序列化为 ModConfig
-            Representer representer = new Representer(new DumperOptions());
-            representer.getPropertyUtils().setSkipMissingProperties(true);
-            Yaml typedYaml = new Yaml(new Constructor(ModConfig.class, new LoaderOptions()), representer);
-            try (InputStreamReader reader = new InputStreamReader(Files.newInputStream(CONFIG_FILE), StandardCharsets.UTF_8)) {
-                ModConfig loaded = typedYaml.load(reader);
-                if (loaded != null) {
-                    result = loaded;
-                }
-            }
-        } catch (Exception e) {
-            Constants.LOG.error("Failed to load config, using defaults", e);
-            result = new ModConfig();
-        }
-
-        // 3. 规范超限数值
-        validateAndSanitize(result);
-
-        // 4. 缺失配置项时补写
-        if (hasMissingKeys) {
-            save(result);
-        }
-
-        return result;
-    }
-
-    private static boolean isConfigCategory(Field field) {
-        return !Modifier.isStatic(field.getModifiers())
-                && !Modifier.isPrivate(field.getModifiers())
-                && field.getType().getDeclaredAnnotation(Deprecated.class) == null
-                && !field.getType().isPrimitive();
-    }
-
-    private static boolean isConfigEntry(Field field) {
-        return !Modifier.isStatic(field.getModifiers()) && !Modifier.isPrivate(field.getModifiers());
-    }
-
-    private static void validateAndSanitize(ModConfig config) {
-        for (Field categoryField : ModConfig.class.getDeclaredFields()) {
-            if (!isConfigCategory(categoryField)) {
-                continue;
-            }
-            Object category;
-            try {
-                category = categoryField.get(config);
-            } catch (IllegalAccessException e) {
-                continue;
-            }
-            for (Field field : categoryField.getType().getDeclaredFields()) {
-                if (!isConfigEntry(field) || field.getType() != int.class) {
-                    continue;
-                }
-                EasyConfig anno = field.getAnnotation(EasyConfig.class);
-                if (anno == null || !anno.value().defined()) {
-                    continue;
-                }
-                try {
-                    int value = field.getInt(category);
-                    int min = anno.value().min();
-                    int max = anno.value().max();
-                    if (value < min || value > max) {
-                        field.setInt(category, Math.max(min, Math.min(max, value)));
-                    }
-                } catch (IllegalAccessException e) {
-                    Constants.LOG.error("Failed to sanitize config field " + field.getName(), e);
-                }
-            }
         }
     }
 }

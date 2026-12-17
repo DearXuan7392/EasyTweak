@@ -74,7 +74,7 @@ public class LootPoolHelper {
      * 当前是否需要为某张战利品表追加池 (含刷怪笼可挖掘).
      */
     public static boolean spawnerLootEnabled() {
-        return ConfigManager.get().BetterSpawner.Enable;
+        return ConfigManager.get().BetterSpawner.Drop_Spawner_Itself;
     }
 
     public static boolean blazeRodEnabled() {

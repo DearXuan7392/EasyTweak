@@ -1,6 +1,7 @@
 package com.dearxuan.easytweak.client.gui;
 
 import com.dearxuan.easytweak.config.ConfigManager;
+import com.dearxuan.easytweak.config.ModConfig;
 import com.dearxuan.easytweak.config.retention.EasyConfig;
 import com.dearxuan.easytweak.config.retention.Value;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -17,12 +18,15 @@ import net.minecraft.network.chat.Component;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 单个分类的配置界面: 描述在左, 开关按钮或数值输入框在右.
  * 控件值相对打开界面时的快照被修改则文字变绿; 无效输入标红并禁止保存.
+ * 启动期解析失败的配置项显示红色"异常", 必须点击该项恢复默认后才能保存.
  * 页面内容超出可视区时自动出现滚动条.
  */
 public class ConfigCategoryScreen extends Screen {
@@ -31,22 +35,19 @@ public class ConfigCategoryScreen extends Screen {
     private static final int ROW_ADVANCE = 30;
     private static final int LABEL_HEIGHT = 9;
     private static final int CONTROL_WIDTH = 120;
-    /**
-     * 控件值与打开界面时的快照不一致时的文字颜色 (绿) 与一致时的输入框默认颜色.
-     */
+    private static final int ABNORMAL_WIDTH = 34;
+
     private static final int MODIFIED_COLOR = 0xFF55FF55;
-    /**
-     * 输入无效时的警示颜色 (红).
-     */
     private static final int INVALID_COLOR = 0xFFFF5555;
+    private static final int ABNORMAL_COLOR = 0xFFFF5555;
 
     private final Screen parent;
     private final Field categoryField;
+    private final ModConfig editable;
     private final Object category;
-    /**
-     * 打开界面时的配置快照, 用于检测控件是否被修改 (修改过的控件文字变绿).
-     */
     private final Map<String, Object> snapshot = new HashMap<>();
+    /** 启动期解析失败、但尚未在本界面单独恢复默认的配置项. */
+    private final Set<String> pendingAbnormal = new HashSet<>();
 
     private int contentWidth;
     private int left;
@@ -60,6 +61,7 @@ public class ConfigCategoryScreen extends Screen {
 
     private final List<ScrollEntry> scrollWidgets = new ArrayList<>();
     private final List<RowLabel> rowLabels = new ArrayList<>();
+    private final List<AbnormalMark> abnormalMarks = new ArrayList<>();
     private final List<IntRow> intRows = new ArrayList<>();
     private final List<BoolRow> boolRows = new ArrayList<>();
 
@@ -69,6 +71,9 @@ public class ConfigCategoryScreen extends Screen {
     }
 
     private record RowLabel(Component text, int baseY) {
+    }
+
+    private record AbnormalMark(Field field, String fullKey, int baseY) {
     }
 
     private record IntRow(Field field, EditBox box, int min, int max, int original, int baseY) {
@@ -81,7 +86,8 @@ public class ConfigCategoryScreen extends Screen {
         super(Component.translatable("easytweak." + categoryField.getName()));
         this.parent = parent;
         this.categoryField = categoryField;
-        this.category = categoryField.get(ConfigManager.get());
+        this.editable = ConfigManager.loadEditable();
+        this.category = categoryField.get(this.editable);
         buildSnapshot();
     }
 
@@ -92,11 +98,12 @@ public class ConfigCategoryScreen extends Screen {
         right = this.width / 2 + contentWidth / 2;
 
         int buttonsY = this.height - 26;
-        viewTop = 34;
+        viewTop = ConfigManager.isDirty() ? 46 : 34;
         viewBottom = buttonsY - 10;
 
         scrollWidgets.clear();
         rowLabels.clear();
+        abnormalMarks.clear();
         intRows.clear();
         boolRows.clear();
         saveButton = null;
@@ -122,9 +129,7 @@ public class ConfigCategoryScreen extends Screen {
         addRenderableWidget(saveButton);
     }
 
-    /**
-     * 按注解反射生成配置行: 每个配置项一行 (描述在左, 开关或数值输入框在右).
-     */
+    /** 按注解反射生成配置行: 每个配置项一行 (描述在左, 开关或数值输入框在右). */
     private void buildConfigList() {
         int y = viewTop;
         Class<?> type = categoryField.getType();
@@ -141,6 +146,12 @@ public class ConfigCategoryScreen extends Screen {
             Component tooltip = Component.translatable(tooltipKey);
 
             rowLabels.add(new RowLabel(Component.translatable(nameKey), y + (WIDGET_HEIGHT - LABEL_HEIGHT) / 2 + 1));
+
+            String fullKey = categoryField.getName() + "." + field.getName();
+            if (ConfigManager.getInvalidKeys().contains(fullKey)) {
+                pendingAbnormal.add(fullKey);
+                abnormalMarks.add(new AbnormalMark(field, fullKey, y));
+            }
 
             Class<?> fieldType = field.getType();
             if (fieldType == int.class || fieldType == Integer.class) {
@@ -163,7 +174,6 @@ public class ConfigCategoryScreen extends Screen {
         box.setMaxLength(11);
         box.setValue(String.valueOf(original));
         box.setTooltip(Tooltip.create(tooltip));
-        // 只允许输入数字与开头的负号, 其余字符输入后立即被剔除
         box.setResponder(value -> {
             String filtered = filterNumeric(value);
             if (!filtered.equals(value)) {
@@ -192,7 +202,6 @@ public class ConfigCategoryScreen extends Screen {
 
     private void addScrollable(AbstractWidget widget, int baseY) {
         scrollWidgets.add(new ScrollEntry(widget, baseY));
-        // 只注册事件监听, 渲染由 extractRenderState 在滚动区内用 scissor 裁剪绘制
         addWidget(widget);
     }
 
@@ -210,18 +219,17 @@ public class ConfigCategoryScreen extends Screen {
         }
     }
 
-    /**
-     * 保存当前控件值并关闭界面.
-     */
+    /** 保存当前控件值并关闭界面. */
     private void applyAndSaveConfig() {
+        if (!pendingAbnormal.isEmpty()) {
+            return;
+        }
         saveConfigFromFields();
-        ConfigManager.save(ConfigManager.get());
+        ConfigManager.save(this.editable);
         this.onClose();
     }
 
-    /**
-     * 从控件读取值写回配置: 数值非法则恢复打开时的值, 超出范围则收紧到边界.
-     */
+    /** 从控件读取值写回配置: 数值非法则恢复打开时的值, 超出范围则收紧到边界. */
     private void saveConfigFromFields() {
         for (IntRow row : intRows) {
             setFieldValue(row.field(), Math.clamp(parseRowValue(row), row.min(), row.max()));
@@ -239,9 +247,6 @@ public class ConfigCategoryScreen extends Screen {
         }
     }
 
-    /**
-     * 输入值无法解析或超出注解允许的范围时视为无效.
-     */
     private static boolean isRowInvalid(IntRow row) {
         try {
             int value = Integer.parseInt(row.box().getValue());
@@ -251,9 +256,6 @@ public class ConfigCategoryScreen extends Screen {
         }
     }
 
-    /**
-     * 剔除非数字字符, 负号仅保留开头的第一个.
-     */
     private static String filterNumeric(String value) {
         StringBuilder result = new StringBuilder(value.length());
         for (int i = 0; i < value.length(); i++) {
@@ -265,9 +267,7 @@ public class ConfigCategoryScreen extends Screen {
         return result.toString();
     }
 
-    /**
-     * 全部恢复默认: 将控件的值重置为默认值 (仅写入缓冲, 点击保存后才生效).
-     */
+    /** 全部恢复默认: 将控件的值重置为默认值 (仅写入缓冲, 点击保存后才生效). */
     private void resetToDefaults() {
         Object defaults;
         try {
@@ -286,13 +286,37 @@ public class ConfigCategoryScreen extends Screen {
         }
     }
 
+    /** 将单个异常项恢复默认并清除其异常标记. */
+    private void restoreAbnormal(AbnormalMark mark) {
+        Object defaults;
+        try {
+            defaults = categoryField.getType().getDeclaredConstructor().newInstance();
+        } catch (Exception e) {
+            return;
+        }
+        Object defaultValue = getFieldValue(defaults, mark.field(), null);
+        for (IntRow row : intRows) {
+            if (row.field() == mark.field()) {
+                int intDefault = defaultValue instanceof Integer i ? i : 0;
+                row.box().setValue(String.valueOf(intDefault));
+                break;
+            }
+        }
+        for (BoolRow row : boolRows) {
+            if (row.field() == mark.field()) {
+                row.button().setValue(defaultValue instanceof Boolean b ? b : false);
+                break;
+            }
+        }
+        pendingAbnormal.remove(mark.fullKey());
+    }
+
     @Override
     public void tick() {
         super.tick();
         updateModifiedColors();
         if (saveButton != null) {
-            // 存在无效输入时禁止保存
-            saveButton.active = !hasInvalidRows();
+            saveButton.active = !hasInvalidRows() && pendingAbnormal.isEmpty();
         }
     }
 
@@ -305,9 +329,6 @@ public class ConfigCategoryScreen extends Screen {
         return false;
     }
 
-    /**
-     * 刷新控件文字颜色: 无效输入标红; 有效但与打开界面时的快照不一致则变绿, 恢复一致后变回默认.
-     */
     private void updateModifiedColors() {
         for (IntRow row : intRows) {
             int color;
@@ -344,9 +365,6 @@ public class ConfigCategoryScreen extends Screen {
         scrollAmount = Math.clamp(scrollAmount, 0, maxScroll);
     }
 
-    /**
-     * 按滚动偏移更新每个控件的实际位置与可见性 (控件允许布置在可视区之外).
-     */
     private void applyScroll() {
         int offset = (int) Math.round(scrollAmount);
         for (ScrollEntry entry : scrollWidgets) {
@@ -369,6 +387,18 @@ public class ConfigCategoryScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        int offset = (int) Math.round(scrollAmount);
+        for (AbnormalMark mark : abnormalMarks) {
+            if (!pendingAbnormal.contains(mark.fullKey())) {
+                continue;
+            }
+            int y = mark.baseY() - offset;
+            int x = right - CONTROL_WIDTH - ABNORMAL_WIDTH - 4;
+            if (event.x() >= x && event.x() <= x + ABNORMAL_WIDTH && event.y() >= y && event.y() <= y + WIDGET_HEIGHT) {
+                restoreAbnormal(mark);
+                return true;
+            }
+        }
         if (maxScroll > 0 && event.x() >= right + 4 && event.x() <= right + 10
                 && event.y() >= viewTop && event.y() <= viewBottom) {
             draggingThumb = true;
@@ -404,13 +434,11 @@ public class ConfigCategoryScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
         super.extractRenderState(graphics, mouseX, mouseY, a);
 
-        // 滚动内容 (行标签 + 控件) 用 scissor 裁剪, 部分进入底部控制区的控件不会被画出去
         graphics.enableScissor(0, viewTop, this.width, viewBottom);
         int offset = (int) Math.round(scrollAmount);
         for (RowLabel label : rowLabels) {
             int y = label.baseY() - offset;
             if (y + LABEL_HEIGHT > viewTop && y < viewBottom) {
-                // 以纯文本绘制, 使 lang 中的 § 颜色代码生效
                 graphics.text(this.font, clipText(label.text().getString()), left, y, -1);
             }
         }
@@ -419,7 +447,17 @@ public class ConfigCategoryScreen extends Screen {
                 entry.widget().extractRenderState(graphics, mouseX, mouseY, a);
             }
         }
-        // 无效输入的警告绘制在输入框正下方, 随内容一起滚动
+        for (AbnormalMark mark : abnormalMarks) {
+            if (!pendingAbnormal.contains(mark.fullKey())) {
+                continue;
+            }
+            int y = mark.baseY() - offset;
+            if (y + LABEL_HEIGHT > viewTop && y < viewBottom) {
+                int x = right - CONTROL_WIDTH - ABNORMAL_WIDTH - 4;
+                graphics.text(this.font, clipText(Component.translatable("easytweak.gui.abnormal").getString()),
+                        x, y + (WIDGET_HEIGHT - LABEL_HEIGHT) / 2 + 1, ABNORMAL_COLOR);
+            }
+        }
         for (IntRow row : intRows) {
             if (row.box().visible && isRowInvalid(row)) {
                 int y = row.baseY() - offset + WIDGET_HEIGHT + 1;
@@ -432,12 +470,18 @@ public class ConfigCategoryScreen extends Screen {
         graphics.disableScissor();
 
         graphics.centeredText(this.font, this.title, this.width / 2, 12, -1);
+        if (ConfigManager.isDirty()) {
+            drawRestartWarning(graphics);
+        }
         drawScrollbar(graphics);
     }
 
-    /**
-     * 行文本超出内容区宽度时截断并追加省略号.
-     */
+    private void drawRestartWarning(GuiGraphicsExtractor graphics) {
+        Component warning = Component.translatable("easytweak.gui.restart_required");
+        int x = (this.width - this.font.width(warning)) / 2;
+        graphics.text(this.font, warning.getString(), x, 24, ABNORMAL_COLOR);
+    }
+
     private String clipText(String text) {
         if (this.font.width(text) <= contentWidth) {
             return text;

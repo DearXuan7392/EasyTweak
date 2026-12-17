@@ -4,12 +4,13 @@
   "package": "com.dearxuan.easytweak.mixin",
   "refmap": "${mod_id}.refmap.json",
   "compatibilityLevel": "JAVA_21",
+  "plugin": "com.dearxuan.easytweak.mixin.MixinConfigPlugin",
   "mixins": [
-    "betterSpawner.BaseSpawnerFluidMixin",
-    "betterSpawner.BaseSpawnerVanillaSpawnChecksMixin",
-    "betterSpawner.SpawnerBlockMixin",
-    "enchantment.AnvilMenuMixin",
-    "enchantment.ItemStackMixin"
+    "betterSpawner.fluidRestriction.BaseSpawnerFluidMixin",
+    "betterSpawner.lightRestriction.BaseSpawnerVanillaSpawnChecksMixin",
+    "betterSpawner.noExperience.SpawnerBlockMixin",
+    "enchantment.neverExpensive.AnvilMenuMixin",
+    "enchantment.betterMending.ItemStackMixin"
   ],
   "client": [],
   "server": [],

@@ -4,11 +4,12 @@
   "package": "com.dearxuan.easytweak.mixin",
   "refmap": "${mod_id}.refmap.json",
   "compatibilityLevel": "JAVA_21",
+  "plugin": "com.dearxuan.easytweak.mixin.MixinConfigPlugin",
   "mixins": [
-    "betterSpawner.BaseSpawnerNeoForgeMixin",
-    "betterSpawner.SpawnerBlockNeoForgeMixin",
-    "enchantment.AnvilMenuNeoForgeMixin",
-    "enchantment.ItemStackNeoForgeMixin"
+    "betterSpawner.spawnCheckNeoForge.BaseSpawnerNeoForgeMixin",
+    "betterSpawner.noExperience.SpawnerBlockNeoForgeMixin",
+    "enchantment.neverExpensive.AnvilMenuNeoForgeMixin",
+    "enchantment.betterMending.ItemStackNeoForgeMixin"
   ],
   "client": [],
   "server": [],

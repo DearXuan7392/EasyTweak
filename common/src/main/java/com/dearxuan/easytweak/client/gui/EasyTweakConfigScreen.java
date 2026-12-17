@@ -79,9 +79,15 @@ public class EasyTweakConfigScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float a) {
         super.extractRenderState(graphics, mouseX, mouseY, a);
         graphics.centeredText(this.font, this.title, this.width / 2, 12, -1);
-        graphics.text(this.font,
-                Component.translatable("easytweak.gui.notice.local").getString(),
-                left, 26, -1);
+        if (ConfigManager.isDirty()) {
+            Component warning = Component.translatable("easytweak.gui.restart_required");
+            graphics.text(this.font, warning.getString(),
+                    (this.width - this.font.width(warning)) / 2, 26, 0xFFFF5555);
+        } else {
+            graphics.text(this.font,
+                    Component.translatable("easytweak.gui.notice.local").getString(),
+                    left, 26, -1);
+        }
     }
 
     @Override

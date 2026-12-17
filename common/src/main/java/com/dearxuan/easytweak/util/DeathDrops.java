@@ -1,7 +1,7 @@
 package com.dearxuan.easytweak.util;
 
 import com.dearxuan.easytweak.config.ConfigManager;
-import com.dearxuan.easytweak.mixin.betterSpawner.BaseSpawnerAccessor;
+import com.dearxuan.easytweak.mixin.betterSpawner.eggSwap.BaseSpawnerAccessor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.core.Holder;
@@ -57,7 +57,7 @@ public class DeathDrops {
      * 怪物被玩家击杀时, 按抢夺等级有概率掉落对应刷怪蛋.
      */
     public static void onMobDeath(Mob mob, DamageSource source) {
-        if (!ConfigManager.get().BetterSpawner.Enable) {
+        if (!ConfigManager.get().BetterSpawner.Mob_Drop_Spawn_Egg) {
             return;
         }
         if (!(source.getEntity() instanceof Player player)) {
@@ -89,7 +89,7 @@ public class DeathDrops {
      * 对刷怪笼使用刷怪蛋时, 掉出原本的刷怪蛋.
      */
     public static void dropOriginalSpawnerEgg(Level level, BlockPos pos) {
-        if (!ConfigManager.get().BetterSpawner.Enable) {
+        if (!ConfigManager.get().BetterSpawner.Egg_Swap_Drop_Original) {
             return;
         }
         if (!(level.getBlockEntity(pos) instanceof SpawnerBlockEntity spawnerBlockEntity)) {
