@@ -1,6 +1,8 @@
 ## Project
 
-EasyTweak is a Minecraft mod providing optional vanilla tweaks, all off by default and enabled through config. Only the server needs it installed. One mod supports both Fabric and NeoForge. MIT license. See `FEATURES.md` for the feature list.
+EasyTweak is a Minecraft mod providing optional vanilla tweaks, all off by default and enabled through config. Only the server needs it installed. One mod supports both Fabric and NeoForge. MIT license.
+
+`FEATURES.md` is the mod feature specification — keep it in sync with code changes.
 
 ## Architecture
 
