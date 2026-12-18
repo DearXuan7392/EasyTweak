@@ -72,9 +72,9 @@ public class ModConfig {
         @EasyConfig(mixinPackage = {"gameRule.fastAmethyst"})
         public boolean Fast_Budding_Amethyst = false;
 
-        /** 医术高超, 仅需 4~10 秒便可救回村民 */
+        /** 快速治愈僵尸村民: 喂食金苹果后 4~10 秒完成转化 (原为约 2~5 分钟) */
         @EasyConfig(mixinPackage = {"gameRule.superbMedical"})
-        public boolean Superb_Medical_Skill = false;
+        public boolean Fast_Zombie_Villager_Cure = false;
     }
 
     /**
@@ -102,9 +102,9 @@ public class ModConfig {
         @EasyConfig(value = @Value(min = 1, max = 128, defined = true), mixinPackage = {"betterSpawner.customParams"})
         public int Player_Range = 16;
 
-        /** 刷怪笼附近最大实体数量 */
+        /** 刷怪笼附近允许的最大同种怪物数量 */
         @EasyConfig(value = @Value(min = 1, max = 1024, defined = true), mixinPackage = {"betterSpawner.customParams"})
-        public int Max_Nearby = 6;
+        public int Max_Nearby_Mobs = 6;
 
         /** 下次刷怪的最小等待时间 */
         @EasyConfig(value = @Value(min = 1, max = 1200, defined = true), mixinPackage = {"betterSpawner.customParams"})
@@ -184,17 +184,17 @@ public class ModConfig {
      */
     public static class LootTable {
 
-        /** 烈焰人在受到任何来源伤害死亡时总会掉落烈焰棒 */
+        /** 烈焰人死亡时不再要求玩家击杀, 按概率掉落烈焰棒 (受抢夺加成) */
         @EasyConfig
-        public boolean Always_Drop_Blaze_Rod = false;
+        public boolean Blaze_Drop_Rod = false;
 
-        /** 凋零骷髅死亡时总会掉落凋零骷髅头 */
+        /** 凋零骷髅死亡时不再要求玩家击杀, 可掉落煤炭、骨头与头颅 */
         @EasyConfig
-        public boolean Wither_Skeleton_Drop_Skull = false;
+        public boolean Wither_Skeleton_Drops = false;
 
         /** 紫水晶母岩被挖掘时掉落自身 */
         @EasyConfig
-        public boolean Mineable_Budding_Amethyst = false;
+        public boolean Drop_Budding_Amethyst_Itself = false;
     }
 
     /**

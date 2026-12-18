@@ -1,6 +1,6 @@
 """战利品 - 凋灵骷髅无玩家击杀掉落 (统计).
 
-ON  (Wither_Skeleton_Drop_Skull=true): 凋灵骷髅死于任何伤害来源时掉落煤炭/骨头/头颅.
+ON  (Wither_Skeleton_Drops=true): 凋灵骷髅死于任何伤害来源时掉落煤炭/骨头/头颅.
 OFF (负控): 原版必须玩家击杀, generic_kill 死亡不掉落.
 
 流程: 网格召唤 300 只无 AI 凋灵骷髅后用 genericKill 批量击杀.

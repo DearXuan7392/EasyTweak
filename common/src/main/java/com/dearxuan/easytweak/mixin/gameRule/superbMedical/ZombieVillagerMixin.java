@@ -16,11 +16,11 @@ public abstract class ZombieVillagerMixin {
 
     @ModifyConstant(method = "mobInteract", constant = @Constant(intValue = 2401))
     private int easytweak$nextIntBound(int original) {
-        return ConfigManager.get().GameRule.Superb_Medical_Skill ? 121 : original;
+        return ConfigManager.get().GameRule.Fast_Zombie_Villager_Cure ? 121 : original;
     }
 
     @ModifyConstant(method = "mobInteract", constant = @Constant(intValue = 3600))
     private int easytweak$baseDelay(int original) {
-        return ConfigManager.get().GameRule.Superb_Medical_Skill ? 80 : original;
+        return ConfigManager.get().GameRule.Fast_Zombie_Villager_Cure ? 80 : original;
     }
 }

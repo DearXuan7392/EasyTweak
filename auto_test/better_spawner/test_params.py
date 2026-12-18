@@ -1,6 +1,6 @@
 """更好的刷怪笼 - 参数自定义.
 
-ON  (参数自定义: Player_Range=4, Max_Nearby=3, Min/Max_Delay=2/3,
+ON  (参数自定义: Player_Range=4, Max_Nearby_Mobs=3, Min/Max_Delay=2/3,
      Spawner_Range=2, Spawner_Count=2): 刷怪笼 NBT 应用测试参数并按参数刷怪.
 OFF (负控): NBT 保持原版默认值 (16/6/200/800/8/4).
 

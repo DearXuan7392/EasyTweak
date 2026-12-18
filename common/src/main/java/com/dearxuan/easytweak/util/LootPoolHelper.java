@@ -78,15 +78,15 @@ public class LootPoolHelper {
     }
 
     public static boolean blazeRodEnabled() {
-        return ConfigManager.get().LootTable.Always_Drop_Blaze_Rod;
+        return ConfigManager.get().LootTable.Blaze_Drop_Rod;
     }
 
     public static boolean witherSkeletonEnabled() {
-        return ConfigManager.get().LootTable.Wither_Skeleton_Drop_Skull;
+        return ConfigManager.get().LootTable.Wither_Skeleton_Drops;
     }
 
     public static boolean buddingAmethystEnabled() {
-        return ConfigManager.get().LootTable.Mineable_Budding_Amethyst;
+        return ConfigManager.get().LootTable.Drop_Budding_Amethyst_Itself;
     }
 
     private LootPoolHelper() {

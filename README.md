@@ -28,7 +28,7 @@ GameRule:
   # Increase the growth speed by 10 times
   Fast_Budding_Amethyst: false
   # Only needs **4 ~ 10** second to save a zombie villager
-  Superb_Medical_Skill: false
+  Fast_Zombie_Villager_Cure: false
 # The following features will take effect immediately:
 #     1. Spawners can be mined, but they no longer drop XP. 
 #        Instead, they drop the spawn egg inside;
@@ -50,7 +50,7 @@ BetterSpawner:
   # Only players entry the range can the spawner working
   Player_Range: 16
   # If the number of mobs exceeds the limit, spawner will stop working
-  Max_Nearby: 6
+  Max_Nearby_Mobs: 6
   # Min delay between two spawns
   Min_Delay: 200
   # Max delay between two spawns
@@ -83,10 +83,11 @@ StackableItem:
   Bed: 1
 LootTable:
   # Blaze can drop blaze rod although damage source is not player
-  Always_Drop_Blaze_Rod: false
-  # Wither skeleton can drop it's skull although damage source is not player
-  Wither_Skeleton_Drop_Skull: false
-  Mineable_Budding_Amethyst: false
+  Blaze_Drop_Rod: false
+  # Wither skeletons can drop coal, bones and skulls although damage source is not player
+  Wither_Skeleton_Drops: false
+  # Budding amethyst drops itself when mined
+  Drop_Budding_Amethyst_Itself: false
 MobActivity:
   Disable_Piglin_Zombify: false
   Creeper_Attack_Snow_Golem: false

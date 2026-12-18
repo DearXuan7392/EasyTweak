@@ -1,6 +1,6 @@
 """战利品 - 烈焰人无玩家击杀掉落烈焰棒 (统计).
 
-ON  (Always_Drop_Blaze_Rod=true): 烈焰人死于任何伤害来源时按原版概率掉落烈焰棒.
+ON  (Blaze_Drop_Rod=true): 烈焰人死于任何伤害来源时按原版概率掉落烈焰棒.
 OFF (负控): 原版必须玩家击杀, generic_kill 死亡不掉落.
 
 流程: 网格召唤 30 只无 AI 烈焰人后用 genericKill 批量击杀 (非玩家来源).

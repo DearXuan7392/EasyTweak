@@ -1,13 +1,13 @@
-"""战利品 - 紫水晶母岩可挖掘掉落自身.
+"""战利品 - 紫水晶母岩挖掘掉落自身.
 
-ON  (Mineable_Budding_Amethyst=true): 生存模式铁镐挖掘母岩掉落母岩方块.
+ON  (Drop_Budding_Amethyst_Itself=true): 生存模式铁镐挖掘母岩掉落母岩方块.
 OFF (负控): 原版母岩不可掉落.
 
 判定 (tick 5): 是否出现 budding_amethyst 掉落物.
 """
 def mineable_spec(sid, expect_drop):
     return {
-        "id": sid, "title": "紫水晶母岩可挖掘",
+        "id": sid, "title": "紫水晶母岩掉落自身",
         "space": [5, 4, 5],
         "blocks": [{"pos": [0, 0, 0], "id": "minecraft:budding_amethyst"}],
         "timeline": [

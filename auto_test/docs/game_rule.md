@@ -54,7 +54,7 @@
 
 ## 僵尸村民转化提速（test_zombie_villager.py，RULE_ZVILL）
 
-验证配置：`Superb_Medical_Skill`。
+验证配置：`Fast_Zombie_Villager_Cure`。
 
 1. 召唤僵尸村民并对其施加虚弱效果，玩家靠近后手持金苹果喂食。
 2. 1 秒（20 刻）时确认僵尸村民处于进食转化状态。

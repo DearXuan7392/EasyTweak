@@ -70,7 +70,7 @@ public abstract class BaseSpawnerMixin {
     private void easytweak$applyConfig() {
         ModConfig.BetterSpawner cfg = ConfigManager.get().BetterSpawner;
         this.requiredPlayerRange = cfg.Player_Range;
-        this.maxNearbyEntities = cfg.Max_Nearby;
+        this.maxNearbyEntities = cfg.Max_Nearby_Mobs;
         this.minSpawnDelay = cfg.Min_Delay;
         this.maxSpawnDelay = cfg.Max_Delay;
         this.spawnCount = cfg.Spawner_Count;

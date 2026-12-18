@@ -35,8 +35,8 @@ GameRule:
   Drop_Player_Head: false
   # 加快紫水晶生长
   Fast_Budding_Amethyst: false
-  # 加快僵尸村民恢复
-  Superb_Medical_Skill: false
+  # 快速治愈僵尸村民, 喂食金苹果后 4~10 秒完成转化
+  Fast_Zombie_Villager_Cure: false
 # 更好的刷怪笼
 # 主要功能包括: 
 #     1. 刷怪笼可挖掘, 怪物被玩家击杀时有概率掉落刷怪蛋
@@ -54,12 +54,12 @@ BetterSpawner:
   # 玩家激活刷怪笼所需的范围
   Player_Range: 16
   # 刷怪笼附近最大怪物数量
-  Max_Nearby: 6
+  Max_Nearby_Mobs: 6
   # 刷怪最短间隔
   Min_Delay: 200
   # 刷怪最大间隔
   Max_Delay: 800
-  # 刷怪范围
+  # 刷怪区域边长
   Spawner_Range: 8
   # 刷怪高度
   Spawner_Height: 3
@@ -96,11 +96,11 @@ StackableItem:
 # 战利品
 LootTable:
   # 烈焰人非玩家击杀死亡时有概率掉落烈焰棒
-  Always_Drop_Blaze_Rod: false
-  # 凋零骷髅非玩家击杀死亡时有概率掉落凋零头颅
-  Wither_Skeleton_Drop_Skull: false
-  # 紫水晶母岩可挖掘
-  Mineable_Budding_Amethyst: false
+  Blaze_Drop_Rod: false
+  # 凋零骷髅非玩家击杀死亡时可掉落煤炭、骨头与头颅
+  Wither_Skeleton_Drops: false
+  # 紫水晶母岩被挖掘时掉落自身
+  Drop_Budding_Amethyst_Itself: false
 # 生物行为
 MobActivity:
   # 禁用猪灵转化为僵尸猪灵
